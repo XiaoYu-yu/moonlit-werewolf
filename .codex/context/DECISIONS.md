@@ -486,3 +486,7 @@
   that mention the former mobile layout are kept as history.
 - Repository-wide Prettier formatting is now part of the hand-off gate so `format:check` stays
   green for the public CI.
+- Dependency policy after the 2026-12-06 audit failure: keep direct floors at patched releases
+  (`next ^16.5.0`, Nest `^11.2.12`, socket.io `^4.8.4`, sharp `^0.35.6`) and fix transitives that
+  the parent pins too low (`ws`, `deepmerge-ts`, `effect`) with `pnpm-workspace.yaml` overrides;
+  `pnpm audit --prod --audit-level moderate` must be clean before every push.

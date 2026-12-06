@@ -13,7 +13,11 @@ remnants are removed: the "轻触反馈" haptics switch (`navigator.vibrate`, `U
 local demo vs live room, table UI) with six real 1280×720 screenshots under `docs/screenshots/`;
 `docs/GETTING_STARTED.md` explains the two game entries and `docs/ARCHITECTURE.md` shows the real
 phase list. Repository-wide Prettier was applied (32 previously unformatted Phase 10–16 files).
-Local-only and not yet pushed.
+Pushed to GitHub on 2026-12-06 (`db5f4f2`) together with the Phase 10–16 work; the first CI run
+failed on the production dependency audit (39 advisories, `next <=16.4.4`), fixed by `944bf5f`
+(next `^16.5.0`, Nest `^11.2.12`, socket.io `^4.8.4`, sharp `^0.35.6`, overrides for
+ws/deepmerge-ts/effect). CI run `47648409112` is fully green (verify 1m13s, browser 3m3s,
+containers 1m23s).
 
 Phase 16 "NetEase-style complete game" is implemented and locally verified. The engine
 (`packages/game-core`) now runs the full hosted-werewolf round — night guard/wolves/seer/witch →
@@ -261,22 +265,18 @@ not yet pushed to the public remote.
 
 ## Immediate next actions
 
-1. Hand the Phase 16 complete game to the user. The user asked (2026-12-03) why the demo bots
-   cannot be given a model: the demo is deliberately local rule bots (no API, no key); the lobby now
-   says "本地规则 bot · 不调用模型" and links to the AI live-room flow. For model-driven bots the
-   user must double-click `一键启动狼人杀.cmd` themselves — from the tool session the launcher
-   fails with "Protected AI keys could not be decrypted by this Windows account" (DPAPI user scope),
-   so leave ports 3000/3001 free (no dev server started by the agent) before handing over. Then:
-   home → 创建房间 → invite code `MOONLIT-DEV` → 6/9/12 → per-seat Kimi/DeepSeek + personality →
-   "补齐 AI 并开始实时对局". After a forced kill of `next dev`, delete `apps/web/.next` before the
-   next dev start, otherwise `/room/[code]` serves 404 from a stale Turbopack cache (seen once).
-   Wait for feedback on bot behaviour (self-destruct, withdrawing from the sheriff race) and board
-   size before adding roles. Screenshots of full games: `output/demo-run-16/p9/` and `p12/`.
-2. Review the rendered GitHub README and docs pages; optionally add LICENSE, online demo, or
-   release artifacts when the author decides to grant redistribution rights.
-3. Continue the documented external gates (Docker/Linux VPS, Redis/PostgreSQL, S3, HTTPS,
+1. Phase 10–17 are on GitHub with green CI. Keep waiting for feedback on bot behaviour
+   (self-destruct, withdrawing from the sheriff race) and board size before adding roles. For
+   model-driven bots the user must double-click `一键启动狼人杀.cmd` themselves — from the tool
+   session the launcher fails with "Protected AI keys could not be decrypted by this Windows
+   account" (DPAPI user scope), so leave ports 3000/3001 free (no dev server started by the agent)
+   before handing over. Then: home → 创建房间 → invite code `MOONLIT-DEV` → 6/9/12 → per-seat
+   Kimi/DeepSeek + personality → "补齐 AI 并开始实时对局". After a forced kill of `next dev`,
+   delete `apps/web/.next` before the next dev start, otherwise `/room/[code]` serves 404 from a
+   stale Turbopack cache (seen once). Screenshots of full games: `output/demo-run-16/p9/` and `p12/`.
+2. Continue the documented external gates (Docker/Linux VPS, Redis/PostgreSQL, S3, HTTPS,
    device and load acceptance) before claiming a production deployment.
-4. Keep `.runtime/`, `docs/ui-research/`, and real credentials out of future pushes.
+3. Keep `.runtime/`, `docs/ui-research/`, and real credentials out of future pushes.
 
 ## Known environment constraints
 
@@ -313,6 +313,13 @@ not yet pushed to the public remote.
 - Phase 17 (2026-12-06): `pnpm format:check` pass (whole repo); `pnpm typecheck` pass (all packages);
   312/312 unit/integration tests; desktop Playwright 12/12 on isolated ports 3200/3201/4012 with
   `CI=1` (3.3 min). E2E uses `.next-e2e`; ports 3000/3001 were left free for the launcher.
+- Dependency refresh (2026-12-06, `944bf5f`): production audit clean (`pnpm audit --prod
+--audit-level moderate`); Prisma generate/validate pass (`db:validate` needs `DATABASE_URL`, CI
+  sets it); full typecheck, 312/312 tests and Playwright 11 passed + 1 flaky-passed-on-retry
+  (`ai-thought-channel` pause window) on next 16.5.0 / Nest 11.2.12; GitHub CI green.
+- Git proxy note: the repo-level `http.proxy` points at `127.0.0.1:7897`, which now aborts TLS to
+  github.com; pushing with `-c http.proxy=http://127.0.0.1:12450` (current system proxy) works.
+  `output/` and `.workbuddy/` are intentionally untracked and were not pushed.
 - Phase 16 (2026-12-03): web strict typecheck + E2E typecheck pass; 312/312 unit/integration tests
   (database 6, gateway 38, game-core 27, worker 23, web 48, api 170; run with
   `vitest run --exclude "e2e/**"` from the root); desktop Playwright 12/12 on isolated ports
