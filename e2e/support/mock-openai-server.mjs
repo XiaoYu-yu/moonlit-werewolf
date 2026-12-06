@@ -81,6 +81,35 @@ function structuredAction(prompt, callNumber, speechCallNumber) {
     };
   }
 
+  if (instruction.includes('"type":"wolf_chat"')) {
+    return {
+      type: 'wolf_chat',
+      message: 'E2E 狼队夜聊：我先听队友的意见，再定今晚的刀口。',
+      decisionSummary,
+      visibleAnalysis,
+    };
+  }
+
+  if (instruction.includes('"type":"sheriff_run"')) {
+    const seatNumber = prompt?.privatePlayer?.seatNumber;
+    return {
+      type: 'sheriff_run',
+      run: typeof seatNumber === 'number' ? seatNumber <= 3 : true,
+      decisionSummary,
+      visibleAnalysis,
+    };
+  }
+
+  if (
+    instruction.includes('"type":"sheriff_vote"') ||
+    instruction.includes('"type":"sheriff_badge"')
+  ) {
+    const type = instruction.includes('"type":"sheriff_vote"') ? 'sheriff_vote' : 'sheriff_badge';
+    return targetSeatId
+      ? { type, targetSeatId, decisionSummary, visibleAnalysis }
+      : { type, abstain: true, decisionSummary, visibleAnalysis };
+  }
+
   if (instruction.includes('"type":"vote"')) {
     return targetSeatId
       ? { type: 'vote', targetSeatId, decisionSummary, visibleAnalysis }

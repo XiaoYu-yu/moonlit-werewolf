@@ -182,21 +182,41 @@ test('real provider summary is private, paced, pausable, and truthfully falls ba
   await page.getByTestId('home-submit').click();
   await expect(page).toHaveURL(/\/room\/[A-Z0-9_-]+\?mode=live$/);
 
-  const thinking = await waitForSocketEvent<ObserverState>(
-    transcript,
-    'observer.private_state',
-    (state) => state.activeDecision?.status === 'thinking',
-    {
-      afterIndex: socketStartIndex,
-      timeout: 20_000,
-      description: 'waiting for a real Kimi turn to enter thinking state',
-    },
-  );
-  const thinkingDecision = thinking.payload.activeDecision;
-  expect(thinkingDecision).toBeDefined();
-  if (!thinkingDecision) throw new Error('Thinking decision was not present');
-
   const thinkingStage = page.getByTestId('observer-thinking-stage');
+  // Wolf-chat / sheriff turns can resolve quickly, so confirm the captured
+  // socket turn is the one actually rendered before asserting on it.
+  let thinking: Awaited<ReturnType<typeof waitForSocketEvent<ObserverState>>> | undefined;
+  let thinkingDecision: ObserverState['activeDecision'];
+  let scanIndex = socketStartIndex;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const candidate = await waitForSocketEvent<ObserverState>(
+      transcript,
+      'observer.private_state',
+      (state) => state.activeDecision?.status === 'thinking',
+      {
+        afterIndex: scanIndex,
+        timeout: 20_000,
+        description: 'waiting for a real Kimi turn to enter thinking state',
+      },
+    );
+    scanIndex = eventIndex(transcript, candidate) + 1;
+    const candidateDecision = candidate.payload.activeDecision;
+    if (!candidateDecision) continue;
+    try {
+      await expect(thinkingStage).toHaveAttribute('data-turn-id', candidateDecision.turnId, {
+        timeout: 2_500,
+      });
+      thinking = candidate;
+      thinkingDecision = candidateDecision;
+      break;
+    } catch {
+      // Turn already applied before the UI poll; try the next thinking turn.
+    }
+  }
+  expect(thinking).toBeDefined();
+  expect(thinkingDecision).toBeDefined();
+  if (!thinking || !thinkingDecision) throw new Error('Thinking decision was not present');
+
   await expect(thinkingStage).toHaveAttribute('data-status', 'thinking');
   await expect(thinkingStage).toHaveAttribute('data-turn-id', thinkingDecision.turnId);
   await expect(thinkingStage).toHaveAttribute('data-actor-id', thinkingDecision.actorId);
@@ -307,10 +327,18 @@ test('real provider summary is private, paced, pausable, and truthfully falls ba
   const stubAfterSummary = await mockState(request);
   expect(stubAfterSummary.mode).toBe('success');
   expect(stubAfterSummary.sentinelPrefix).toBe(SENTINEL_PREFIX);
-  const currentDecisionRequests = requestsForDecision(
+  const actorRequests = requestsForDecision(
     stubAfterSummary,
     summary.payload.gameId,
     thinkingDecision.actorId,
+  );
+  // A wolf may legitimately spend one call on wolf night chat and one on its
+  // kill; isolate the call that authored this turn's summary.
+  const summaryCallNumber = Number(
+    providerThought.content.match(new RegExp(`${SENTINEL_PREFIX}-(\\d+)：`))?.[1],
+  );
+  const currentDecisionRequests = actorRequests.filter(
+    (providerRequest) => providerRequest.callNumber === summaryCallNumber,
   );
   expect(currentDecisionRequests).toHaveLength(1);
   expect(currentDecisionRequests[0]).toMatchObject({
@@ -372,7 +400,7 @@ test('real provider summary is private, paced, pausable, and truthfully falls ba
   ).toHaveLength(1);
   expect(
     requestsForDecision(await mockState(request), summary.payload.gameId, thinkingDecision.actorId),
-  ).toHaveLength(currentDecisionRequests.length);
+  ).toHaveLength(actorRequests.length);
 
   const initialActionCount = summary.payload.actions.length;
   const actionAppliedWhilePaused = transcript.events
@@ -448,6 +476,11 @@ test('real provider summary is private, paced, pausable, and truthfully falls ba
     );
   expect(fallbackThought).toBeDefined();
   if (!fallbackThought) throw new Error('Fallback thought was not present');
+
+  // Freeze the table so the bounded thought channel cannot scroll the captured
+  // fallback entry out before the UI assertions run.
+  await page.getByTestId('observer-pause-toggle').click();
+  await page.waitForTimeout(400);
 
   const fallbackItem = page.getByTestId(`observer-thought-${fallbackThought.id}`);
   await expect(fallbackItem).toHaveAttribute('data-source', 'fallback');

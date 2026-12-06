@@ -2,6 +2,7 @@ import type {
   AiActiveDecision,
   AiPersonality,
   AiThoughtEntry,
+  GameEvent,
   GamePhase,
   GameState,
   PublicChatMessage,
@@ -63,6 +64,15 @@ export interface PlayerSession {
   readonly lastSeenAt: number;
 }
 
+/** 公开可见的对局事件（法官播报用）：只包含引擎标记为 public 的事件。 */
+export interface PublicGameEventEntry {
+  readonly sequence: number;
+  readonly kind: GameEvent['kind'];
+  readonly round: number;
+  readonly phase: PublicGamePhase;
+  readonly payload: Readonly<Record<string, unknown>>;
+}
+
 export interface PublicRoomState {
   readonly id: string;
   readonly code: string;
@@ -76,6 +86,7 @@ export interface PublicRoomState {
   readonly isPaused: boolean;
   readonly game?: EnginePublicRoomState;
   readonly chatHistory: readonly PublicChatMessage[];
+  readonly publicLog?: readonly PublicGameEventEntry[];
 }
 
 export type ClientEventName =

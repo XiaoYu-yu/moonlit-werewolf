@@ -378,3 +378,111 @@
   reinstall in a non-TTY Docker build and aborts. All container images now build in CI.
 - Public onboarding material lives in the README plus `docs/` files; the repository remains
   all-rights-reserved until the author chooses and adds a license.
+
+## 2026-12-01 — Phase 12 game-feel effects layer
+
+- The player table gains a hosted-werewolf presentation layer (phase cinematics, faction reveal
+  burst, per-action skill flourishes, dawn/vote seals, speaking equalizer, victory rays, countdown
+  urgency) as a route-loaded overlay module (`game-effects.tsx` + `game-effects.css`), not a rewrite
+  of the accepted Phase 09 layout. Resting home/lobby pixels and both visual baselines are unchanged.
+- Every decorative overlay is `aria-hidden`, `pointer-events: none`, transient, transform/opacity-first,
+  removed under reduced motion and the low performance tier. Game cues are WebAudio-synthesized through
+  the existing sound/volume preferences; no audio assets and no AI voice output are introduced.
+- Phase 10 bug fixed in the same pass: `ui-card-settle` animated `.role-card-face`, overriding the front
+  face `rotateY(180deg)` and hiding the revealed role card. It now animates `.role-card-wrap` so the flip
+  survives. The vote seal carries no animation delay because live AI fallback votes can resolve the
+  tally within ~200ms of the human vote.
+- Verification on the Corepack-only host used a session-local `.runtime/bin` pnpm shim and isolated ports
+  3200/3201/4012; root scripts and system PATH were not modified. Final gate: 281 unit/integration tests,
+  strict typecheck, web production build, and 17/17 Playwright tests including both visual baselines.
+- Effects remain local and unpushed, consistent with the still-unpushed Phase 10 polish; no deployment
+  or public-remote change is implied. See `phases/12-game-feel-effects.md`.
+
+## 2026-12-01 — Phase 13 PC-only product and model-settings fix
+
+- Per the user's direction the product is now desktop-only ("主打一个 PC"). All twelve
+  `@media (max-width: …)` mobile/tablet reflow blocks were removed from `globals.css`,
+  `ui-refactor.css`, `observer-admin-refactor.css`, and `interaction-refactor.css`. The desktop base
+  layout is now the single layout. `prefers-reduced-motion` and `hover: none` guards are retained
+  (accessibility/input modality, not mobile layout); no mobile JS branch existed (the bottom-sheet
+  behavior was pure CSS).
+- The mobile E2E surface was removed: the `chromium-mobile` Playwright project, the four
+  `*.mobile.spec.ts` specs, and the `mobile-demo-lobby.png` baseline. The desktop visual baseline is
+  unchanged and still passes without regeneration, confirming desktop pixels are unaffected.
+- Model-settings bug fixed: `.provider-drawer .input-shell` kept the dark-theme inset box-shadow and
+  flex padding while the inner input already carried its own light border, producing a broken
+  double-frame with stray scrollbar-like artifacts on every field. The shell is now neutralized
+  (`display:block; height:auto; padding:0; border:0; background:transparent; box-shadow:none`) and the
+  input renders as a clean standalone light field (`width:100%; min-height:44px; border-radius:8px`).
+- Verification: strict typecheck (all packages), web production build, 281/281 unit/integration tests,
+  and 12/12 desktop Playwright tests including the desktop-home visual baseline. A full browser audit
+  (home, settings, admin idle/live/both provider drawers, demo stages, live room, observer home) found
+  zero console errors and zero horizontal overflow at 1440×1000.
+- Note: the OS `prefers-reduced-motion` signal still forces the low-effects tier, so a user with Windows
+  animation effects disabled will not see the Phase 12 effects until that OS setting is turned off.
+- See `phases/13-pc-only.md`.
+
+## 2026-12-01 — Phase 14: real hosted flow, sheriff election, wolf night chat, Chinese-only AI
+
+- Sheriff election is a first-night-only public sequence (signup/campaign/vote/badge) with one runoff
+  and no-sheriff outcomes; sheriff carries 1.5 day votes and must hand over or tear the badge on death.
+  Rationale: matches hosted werewolf rules without leaking identity through public phase names.
+- Wolf night chat is a separate repeatable action that never consumes the night submission and is
+  fanned out only to living wolves; the API schedules one chat per AI wolf before its kill so the
+  night reads as a real team discussion. `AI_WOLF_CHAT='0'` keeps legacy deterministic tests stable.
+- All model natural-language output is forced to Simplified Chinese via `isMostlyChinese` acceptance
+  guards plus Chinese fallbacks and Chinese-only system/repair prompts; English provider output is
+  replaced, never displayed.
+- Demo stepper became passive and AI seats became inspectable dialogs; opening/deal cinematics and an
+  AI-thinking chip were added as decorative, reduced-motion-safe overlays. PC-only layout unchanged.
+
+## 2026-12-02 — Phase 15: single "moonlit" design-system overlay
+
+- A new `apps/web/app/design-system.css` is the only place new visual rules go; it is loaded last
+  from the root layout and overrides the earlier light layers by source order at equal specificity.
+  Rationale: the earlier layers (globals, ui-refactor, observer-admin-refactor) are kept intact so the
+  old look can be restored by dropping one import, and every screen now shares one token set
+  (canvas/surface/text/line/gold + blue/violet/green/red) instead of three palettes.
+- Radix dialogs are centred by a `.dialog-positioner` wrapper (fixed inset 0, grid centred) instead
+  of `top/left:50% + transform`, because the content element's inline motion transform overwrote the
+  centring translate and pinned the dialog's corner to the screen centre.
+- The day stage is a CSS grid (`.round-table.seats-N`) with the "正在发言" banner as the first full
+  row, not an absolutely positioned circle of seats; night stage is heading + body + confirm rows
+  with the wolf chat as a right column. Target viewport is 1280×720 CSS px (the user's window).
+- Provider identity is a small `DS`/`K` badge on each portrait (`portrait-deepseek|kimi|human`).
+- `live-game.desktop.spec.ts` tolerates a skipped sheriff election (AI fallback = not running) and
+  allows 45s for paced campaign speeches; the desktop-home visual baseline was regenerated.
+
+## 2026-12-03 — Phase 16: NetEase-style complete game
+
+- The game is modelled on NetEase hosted werewolf (official rules page) rather than a simplified
+  day/night loop: night guard → wolves → seer → witch, dawn deaths, a first-day sheriff election
+  with 1.5-vote sheriff weight and badge handover/tear on death, sheriff-chosen speech direction,
+  weighted exile vote, last words, hunter shot, and the loop until a faction wins. GitHub
+  werewolf projects were used only to cross-check the flow and the judge narration.
+- The local demo runs the same deterministic engine as the server (`DemoDriver` in
+  `lib/demo-game.ts`, seeded RNG) so a demo game is a real complete game, not scripted steps.
+  Bots always take a legal action; eliminated players still act in `last_words`, `sheriff_badge`
+  and `hunter_shot`. Bots do not self-destruct or withdraw from the sheriff race yet.
+- The game page is one hosted table for every in-game phase (judge feed / round table / centre
+  stage / speech record / action dock) instead of per-phase stages; `data-phase-detail` exposes
+  the sub-phase for tests. The old day/night/sheriff/wolf-chat stages were removed.
+- All React hooks in `GameExperience` run before any early return: a `useMemo` placed after the
+  "connecting"/observer returns made the live room throw React #310 (hook count changed when the
+  connection mode flipped) and crash the tab during E2E. The E2E offline demo test now goes
+  offline after the room loads, since Chromium's offline emulation also blocks localhost.
+
+## 2026-12-06 — Phase 17: PC-only cleanup and GitHub docs refresh
+
+- The product is PC-browser only with no mobile variant anywhere: haptics (`navigator.vibrate`)
+  and the "轻触反馈" setting were deleted together with `UiPreferences.hapticsEnabled`; touch-only
+  `@media (hover: none)` guards, mobile prototype images and "桌面端 + 手机端" design
+  requirements were removed. Reduced-motion guards stay (accessibility, not mobile).
+- Local-demo bots stay rule-driven (no model, no key). The lobby states this explicitly and links
+  to the AI live-room flow instead of showing a disabled model selector.
+- README and docs describe only what the code does today (NetEase-style full round with sheriff
+  election, local demo vs live room, table UI) and use real screenshots from `docs/screenshots/`;
+  `imgs_ui/` keeps only the desktop prototypes as design references. Historical CHANGELOG lines
+  that mention the former mobile layout are kept as history.
+- Repository-wide Prettier formatting is now part of the hand-off gate so `format:check` stays
+  green for the public CI.

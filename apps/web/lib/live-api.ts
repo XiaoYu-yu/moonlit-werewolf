@@ -1,5 +1,6 @@
 import type {
   GameAction,
+  GameEvent,
   GamePhase as EngineGamePhase,
   ObserverPrivateState as EngineObserverPrivateState,
   PrivatePlayerState,
@@ -27,6 +28,15 @@ export interface LiveSeatState {
   ai?: LiveAiSeatConfig;
 }
 
+/** 法官播报用的公开事件条目（与 API PublicGameEventEntry 同形）。 */
+export interface LivePublicLogEntry {
+  readonly sequence: number;
+  readonly kind: GameEvent['kind'];
+  readonly round: number;
+  readonly phase: EngineGamePhase | 'night';
+  readonly payload: Readonly<Record<string, unknown>>;
+}
+
 export interface LiveRoomState {
   id: string;
   code: string;
@@ -41,6 +51,7 @@ export interface LiveRoomState {
   isPaused: boolean;
   game?: EnginePublicRoomState;
   chatHistory: readonly PublicChatMessage[];
+  publicLog?: readonly LivePublicLogEntry[];
 }
 
 export type LivePrivatePlayerState =

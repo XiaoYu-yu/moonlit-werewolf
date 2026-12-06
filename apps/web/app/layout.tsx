@@ -6,6 +6,10 @@ import { AppProviders } from '@/components/app-providers';
 import './globals.css';
 import './ui-refactor.css';
 import './interaction-refactor.css';
+import './game-effects.css';
+import './observer-admin-refactor.css';
+import './design-system.css';
+import './table-stage.css';
 
 export const metadata: Metadata = {
   title: {

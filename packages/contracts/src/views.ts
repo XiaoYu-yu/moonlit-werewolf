@@ -9,6 +9,7 @@ import type {
   PublicGamePhase,
   Role,
   SeerCheck,
+  SpeechDirection,
   Winner,
 } from './game.js';
 import type { AiPersonality, PlayableAiProviderId } from './ai.js';
@@ -18,7 +19,15 @@ export type RoomMode = (typeof ROOM_MODES)[number];
 
 export const OBSERVER_PRIVATE_STATE_EVENT = 'observer.private_state' as const;
 
-export const AI_DECISION_ACTION_TYPES = ['speak', 'vote', 'night'] as const;
+export const AI_DECISION_ACTION_TYPES = [
+  'speak',
+  'vote',
+  'night',
+  'sheriff_run',
+  'sheriff_vote',
+  'sheriff_badge',
+  'wolf_chat',
+] as const;
 export type AiDecisionActionType = (typeof AI_DECISION_ACTION_TYPES)[number];
 
 export const AI_DECISION_LIFECYCLE_STATUSES = [
@@ -139,6 +148,11 @@ export interface PublicRoomState {
   readonly currentActorIds: readonly string[];
   readonly voteRound?: 1 | 2;
   readonly voteCandidates?: readonly string[];
+  /** 公开发言顺序（即将发言的玩家，首个为当前发言人）。 */
+  readonly speakerQueue?: readonly string[];
+  /** 警长选定的发言方向（警左/警右）；之后每天自动反向。 */
+  readonly speechDirection?: SpeechDirection;
+  readonly sheriffId?: string;
   readonly winner?: Winner;
 }
 

@@ -20,7 +20,8 @@ export interface ObserverAiThought {
   readonly actionType: ActiveDecisionActionType;
 }
 
-export type ActiveDecisionActionType = 'speak' | 'vote' | 'night';
+export type ActiveDecisionActionType =
+  'speak' | 'vote' | 'night' | 'wolf_chat' | 'sheriff_run' | 'sheriff_vote' | 'sheriff_badge';
 export type ActiveDecisionState = 'thinking' | 'summary_ready' | 'fallback';
 
 export interface ActiveAiDecision {
@@ -87,7 +88,15 @@ const lifecycleStates = new Set<AiLifecycleState>([
   'fallback',
 ]);
 const thoughtSources = new Set<AiThoughtSource>(['provider', 'fallback']);
-const activeDecisionActions = new Set<ActiveDecisionActionType>(['speak', 'vote', 'night']);
+const activeDecisionActions = new Set<ActiveDecisionActionType>([
+  'speak',
+  'vote',
+  'night',
+  'wolf_chat',
+  'sheriff_run',
+  'sheriff_vote',
+  'sheriff_badge',
+]);
 const activeDecisionStates = new Set<ActiveDecisionState>([
   'thinking',
   'summary_ready',

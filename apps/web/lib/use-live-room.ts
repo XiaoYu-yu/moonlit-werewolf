@@ -27,6 +27,8 @@ import type {
   SubmitGameAction,
 } from './live-api';
 import { normalizeObserverPrivateStateForRoom } from './observer-thoughts';
+import { DemoDriver } from './demo-game';
+import type { DemoPacing } from './demo-game';
 
 type PendingOperation = 'ready' | 'start' | 'chat' | 'action' | 'host' | null;
 
@@ -36,6 +38,38 @@ interface SocketAck {
 }
 
 const SOCKET_ACK_TIMEOUT_MS = 6_000;
+
+/** 从房间码（DEMO6/DEMO9/DEMO12）解析演示预设人数。 */
+export function demoPresetFor(code: string): 6 | 9 | 12 {
+  const match = /(\d+)\s*$/.exec(code);
+  const parsed = match ? Number(match[1]) : NaN;
+  return parsed === 6 || parsed === 9 || parsed === 12 ? parsed : 9;
+}
+
+export function demoPresetFromCodeOrRoom(code: string, preset: number | undefined): 6 | 9 | 12 {
+  if (preset === 6 || preset === 9 || preset === 12) return preset;
+  return demoPresetFor(code);
+}
+
+/** URL 参数：seed 固定随机种子，speed=fast 加快演示节奏（测试与快速预览用）。 */
+export function demoOptionsFromLocation(): { seed: number; pacing: Partial<DemoPacing> } {
+  const params = new URLSearchParams(window.location.search);
+  const seedParam = Number(params.get('seed'));
+  const seed =
+    Number.isFinite(seedParam) && seedParam > 0 ? Math.floor(seedParam) : Date.now() % 1_000_000;
+  if (params.get('speed') !== 'fast') return { seed, pacing: {} };
+  return {
+    seed,
+    pacing: {
+      botQuick: 150,
+      botNight: 150,
+      judge: 450,
+      speechBase: 300,
+      speechPerChar: 2,
+      speechMax: 700,
+    },
+  };
+}
 
 function observerCorrelation(room: LiveRoomState | undefined) {
   return {
@@ -96,6 +130,9 @@ export function useLiveRoom(roomCode: string, requestedMode: RequestedRoomMode) 
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState<PendingOperation>(null);
+  const demoDriverRef = useRef<DemoDriver | null>(null);
+  const [demoNonce, setDemoNonce] = useState(0);
+  const demoActive = hydrated && mode === 'demo';
 
   useEffect(() => {
     const stored = loadRoomBootstrap(normalizedCode);
@@ -130,6 +167,40 @@ export function useLiveRoom(roomCode: string, requestedMode: RequestedRoomMode) 
     setMode(useDemo ? 'demo' : 'connecting');
     setHydrated(true);
   }, [normalizedCode, requestedMode]);
+
+  // 本地演示：浏览器内运行真实引擎，其余座位由 bot 扮演，输出与线上房间同形的快照。
+  useEffect(() => {
+    if (!demoActive) return;
+    const preset = demoPresetFromCodeOrRoom(normalizedCode, identityRef.current.room?.preset);
+    const options = demoOptionsFromLocation();
+    const driver = new DemoDriver({
+      code: normalizedCode,
+      preset,
+      humanNickname: identityRef.current.nickname.trim() || '我',
+      seed: options.seed,
+      pacing: options.pacing,
+    });
+    demoDriverRef.current = driver;
+    identityRef.current = { ...identityRef.current, ownSeatId: driver.humanId, isHost: true };
+    const sync = () => {
+      const snapshot = driver.snapshot();
+      latestRoomVersionRef.current = snapshot.version;
+      setRoom(snapshot);
+      setPrivateState(driver.privateState());
+      setEvents((current) => restoreSnapshotChatEvents(current, snapshot.chatHistory));
+      setTimerEndAt(snapshot.phaseEndsAt);
+    };
+    const unsubscribe = driver.subscribe(sync);
+    sync();
+    setError(undefined);
+    return () => {
+      unsubscribe();
+      driver.dispose();
+      if (demoDriverRef.current === driver) demoDriverRef.current = null;
+    };
+  }, [demoActive, demoNonce, normalizedCode]);
+
+  const demoDriver = () => (mode === 'demo' ? demoDriverRef.current : null);
 
   const persistSnapshot = useCallback(
     (snapshot: LiveRoomState) => {
@@ -363,7 +434,7 @@ export function useLiveRoom(roomCode: string, requestedMode: RequestedRoomMode) 
 
   const phaseEndAt = timerEndAt ?? room?.phaseEndsAt;
   useEffect(() => {
-    if (mode !== 'live' || phaseEndAt === undefined || room?.isPaused) return;
+    if ((mode !== 'live' && mode !== 'demo') || phaseEndAt === undefined || room?.isPaused) return;
     let interval: number | undefined;
     const stop = () => {
       if (interval !== undefined) {
@@ -436,6 +507,7 @@ export function useLiveRoom(roomCode: string, requestedMode: RequestedRoomMode) 
   const setReady = useCallback(
     (ready: boolean) =>
       withPending('ready', async () => {
+        if (demoDriver()) return;
         await emitWithAck('seat.ready', {
           code: normalizedCode,
           payload: { ready },
@@ -447,6 +519,11 @@ export function useLiveRoom(roomCode: string, requestedMode: RequestedRoomMode) 
   const sendChat = useCallback(
     (message: string) =>
       withPending('chat', async () => {
+        const driver = demoDriver();
+        if (driver) {
+          if (!driver.chat(message)) throw new Error('当前阶段不能发言。');
+          return;
+        }
         await emitWithAck('chat.send', {
           code: normalizedCode,
           payload: { message },
@@ -458,6 +535,12 @@ export function useLiveRoom(roomCode: string, requestedMode: RequestedRoomMode) 
   const submitAction = useCallback(
     (action: SubmitGameAction & { idempotencyKey: string }) =>
       withPending('action', async () => {
+        const driver = demoDriver();
+        if (driver) {
+          const result = driver.submit(action);
+          if (!result.ok) throw new Error(result.error ?? '演示引擎拒绝了该操作。');
+          return;
+        }
         await emitWithAck('game.action.submit', {
           code: normalizedCode,
           payload: action,
@@ -469,6 +552,13 @@ export function useLiveRoom(roomCode: string, requestedMode: RequestedRoomMode) 
   const hostControl = useCallback(
     (command: 'pause' | 'resume' | 'advance') =>
       withPending('host', async () => {
+        const driver = demoDriver();
+        if (driver) {
+          if (command === 'pause') driver.pause();
+          else if (command === 'resume') driver.resume();
+          else driver.advance();
+          return;
+        }
         await emitWithAck('host.control', {
           code: normalizedCode,
           payload: { command },
@@ -480,6 +570,11 @@ export function useLiveRoom(roomCode: string, requestedMode: RequestedRoomMode) 
   const configureAndStart = useCallback(
     (aiSeats: readonly AiSeatInput[]) =>
       withPending('start', async () => {
+        const driver = demoDriver();
+        if (driver) {
+          driver.start();
+          return;
+        }
         if (!room) throw new Error('房间信息尚未加载。');
         let snapshot = room;
         if (aiSeats.length > 0) {
@@ -527,6 +622,19 @@ export function useLiveRoom(roomCode: string, requestedMode: RequestedRoomMode) 
     setRetryNonce((value) => value + 1);
   }, []);
 
+  /** 本地演示再来一局：销毁旧引擎，换新种子重新开局。 */
+  const restartDemo = useCallback(() => {
+    demoDriverRef.current?.dispose();
+    demoDriverRef.current = null;
+    setRoom(undefined);
+    setPrivateState(undefined);
+    setEvents([]);
+    setTimerEndAt(undefined);
+    setError(undefined);
+    latestRoomVersionRef.current = 0;
+    setDemoNonce((value) => value + 1);
+  }, []);
+
   const ownSeat = useMemo(
     () => room?.seats.find((seat) => seat.id === identityRef.current.ownSeatId),
     [room],
@@ -554,5 +662,6 @@ export function useLiveRoom(roomCode: string, requestedMode: RequestedRoomMode) 
     configureAndStart,
     enterDemo,
     retry,
+    restartDemo,
   };
 }

@@ -16,7 +16,7 @@ import {
   saveRoomBootstrap,
 } from '@/lib/live-api';
 import { motionTokens } from '@/lib/motion';
-import { haptic, playUiTone } from '@/lib/sensory';
+import { playUiTone } from '@/lib/sensory';
 
 import { useUiPreferences } from './app-providers';
 import { Icons } from './icons';
@@ -92,7 +92,6 @@ export function HomeExperience() {
     clearFormError();
     setFallbackAvailable(false);
     playUiTone('tap', preferences);
-    haptic('tap', preferences);
   };
 
   const handleModeKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -122,7 +121,6 @@ export function HomeExperience() {
 
   const openRoom = (destination: string, nextMode: 'live' | 'demo') => {
     playUiTone('confirm', preferences);
-    haptic('confirm', preferences);
     setNavigating(true);
     window.setTimeout(
       () => {
@@ -266,8 +264,35 @@ export function HomeExperience() {
             <span aria-hidden="true" />
             真人与 AI 实时对局
           </p>
-          <h1>选择你的对局方式</h1>
-          <p>创建新房间、输入房间码加入好友，或旁观一场完整的 AI 推理对局。</p>
+          <h1>月夜狼人杀</h1>
+          <p className="home-tagline">真人与 AI 同桌，谁能笑到天亮？</p>
+          <p className="home-lead">
+            创建新房间、输入房间码加入好友，或旁观一场完整的 AI 推理对局。身份保密、发言限时、AI
+            会真的怀疑你。
+          </p>
+          <ul className="home-features">
+            <li>
+              <Icons.bot size={22} />
+              <div>
+                AI 玩家会推理、会撒谎
+                <small>DeepSeek / Kimi 双模型，各自性格与策略</small>
+              </div>
+            </li>
+            <li>
+              <Icons.moon size={22} />
+              <div>
+                完整昼夜流程
+                <small>发牌 · 警长竞选 · 夜间行动 · 放逐投票 · 遗言结算</small>
+              </div>
+            </li>
+            <li>
+              <Icons.shield size={22} />
+              <div>
+                身份全程保密
+                <small>服务端持有底牌，客户端永远看不到他人身份</small>
+              </div>
+            </li>
+          </ul>
         </m.div>
 
         <m.form
@@ -301,7 +326,7 @@ export function HomeExperience() {
               </span>
               <span className="entry-tab-copy">
                 <strong>创建房间</strong>
-                <small>使用邀请码创建新房间</small>
+                <small>邀请码建房</small>
               </span>
               <Icons.arrow className="entry-tab-arrow" size={20} />
             </button>
@@ -324,7 +349,7 @@ export function HomeExperience() {
               </span>
               <span className="entry-tab-copy">
                 <strong>加入房间</strong>
-                <small>输入房间码加入游戏</small>
+                <small>房间码加入</small>
               </span>
               <Icons.arrow className="entry-tab-arrow" size={20} />
             </button>
@@ -348,7 +373,7 @@ export function HomeExperience() {
               </span>
               <span className="entry-tab-copy">
                 <strong>AI 观战局</strong>
-                <small>全知视角，观看 AI 自动对局</small>
+                <small>全知观看 AI 对局</small>
               </span>
               <Icons.arrow className="entry-tab-arrow" size={20} />
             </button>

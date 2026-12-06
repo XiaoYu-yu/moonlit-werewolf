@@ -133,6 +133,12 @@ export class GameActionDto {
     'finish_speech',
     'day_vote',
     'hunter_shot',
+    'sheriff_run',
+    'sheriff_vote',
+    'sheriff_badge',
+    'sheriff_order',
+    'wolf_explode',
+    'wolf_chat',
   ])
   declare type:
     | 'acknowledge_role'
@@ -142,7 +148,17 @@ export class GameActionDto {
     | 'witch'
     | 'finish_speech'
     | 'day_vote'
-    | 'hunter_shot';
+    | 'hunter_shot'
+    | 'sheriff_run'
+    | 'sheriff_vote'
+    | 'sheriff_badge'
+    | 'sheriff_order'
+    | 'wolf_explode'
+    | 'wolf_chat';
+
+  @IsOptional()
+  @IsIn(['left', 'right'])
+  declare direction?: 'left' | 'right';
 
   @IsOptional()
   @IsString()
@@ -152,6 +168,15 @@ export class GameActionDto {
   @IsOptional()
   @IsBoolean()
   declare useHeal?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  declare run?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 500)
+  declare message?: string;
 
   @ValidateIf((_, value: unknown) => value !== null && value !== undefined)
   @IsString()

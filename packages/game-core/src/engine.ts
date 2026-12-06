@@ -12,13 +12,14 @@ import type {
   PhaseAdvanceReason,
   PhaseContext,
   Role,
+  SpeechDirection,
   StartGameOptions,
   Winner,
 } from '@werewolf/contracts';
 
 import { failure } from './errors.js';
 import { getAlignment, getPresetRoles, isGodRole } from './presets.js';
-import { shuffleRoles } from './random.js';
+import { seededPick, shuffleRoles } from './random.js';
 
 interface EventDraft {
   readonly kind: GameEventKind;
@@ -42,6 +43,36 @@ interface PhaseOptions {
 
 const PUBLIC: GameEventVisibility = { kind: 'public' };
 const SERVER: GameEventVisibility = { kind: 'server' };
+
+/** 狼人可在这些白天阶段自爆（投票阶段不可自爆）。 */
+const EXPLODABLE_PHASES: ReadonlySet<GamePhase> = new Set([
+  'sheriff_signup',
+  'sheriff_campaign',
+  'sheriff_vote',
+  'discussion',
+  'last_words',
+]);
+
+const ELECTION_PHASES: ReadonlySet<GamePhase> = new Set([
+  'sheriff_signup',
+  'sheriff_campaign',
+  'sheriff_vote',
+]);
+
+function flipDirection(direction: SpeechDirection): SpeechDirection {
+  return direction === 'left' ? 'right' : 'left';
+}
+
+function dawnWasRevealed(state: GameState): boolean {
+  return state.eventLog.some(
+    (event) => event.kind === 'dawn.revealed' && event.round === state.round,
+  );
+}
+
+function omitSheriff(state: GameState): GameState {
+  const { sheriffId: _removed, ...rest } = state;
+  return rest;
+}
 
 function appendEvents(state: GameState, drafts: readonly EventDraft[]): StateEvents {
   let sequence = state.sequence;
@@ -147,7 +178,16 @@ function expectedActionType(phase: GamePhase): GameAction['type'] | undefined {
       return 'witch';
     case 'last_words':
     case 'discussion':
+    case 'sheriff_campaign':
       return 'finish_speech';
+    case 'sheriff_signup':
+      return 'sheriff_run';
+    case 'sheriff_vote':
+      return 'sheriff_vote';
+    case 'sheriff_badge':
+      return 'sheriff_badge';
+    case 'sheriff_order':
+      return 'sheriff_order';
     case 'voting':
       return 'day_vote';
     case 'hunter_shot':
@@ -300,8 +340,40 @@ function validateAction(state: GameState, action: GameAction): GameResult<never>
   if (state.phase.phase === 'ended') {
     return failure('GAME_ENDED', 'The game is already over.');
   }
+  // 狼队夜聊是沟通动作：可重复发送、不占用刀人提交，单独校验。
+  if (action.type === 'wolf_chat') {
+    if (state.phase.phase !== 'night_werewolves') {
+      return failure('WRONG_PHASE', 'Wolf chat is only allowed during the werewolf night.');
+    }
+    const wolf = playerById(state, action.actorId);
+    if (wolf === undefined) return failure('UNKNOWN_ACTOR', `Unknown player ${action.actorId}.`);
+    if (wolf.role !== 'werewolf' || !wolf.alive) {
+      return failure('ROLE_FORBIDDEN', 'Only a living werewolf may use wolf chat.');
+    }
+    if (action.message.trim().length === 0) {
+      return failure('INVALID_CONFIGURATION', 'Wolf chat message must be non-empty.');
+    }
+    return undefined;
+  }
+  // 狼人自爆：白天任意发言阶段可用，不占用当前发言提交，单独校验。
+  if (action.type === 'wolf_explode') {
+    if (!EXPLODABLE_PHASES.has(state.phase.phase)) {
+      return failure('WRONG_PHASE', 'A werewolf may only explode during daytime speeches.');
+    }
+    const wolf = playerById(state, action.actorId);
+    if (wolf === undefined) return failure('UNKNOWN_ACTOR', `Unknown player ${action.actorId}.`);
+    if (wolf.role !== 'werewolf' || !wolf.alive) {
+      return failure('ROLE_FORBIDDEN', 'Only a living werewolf may explode.');
+    }
+    return undefined;
+  }
+  // 警上发言时可以退水：用 sheriff_run{run:false} 表达。
+  const isWithdraw =
+    state.phase.phase === 'sheriff_campaign' &&
+    action.type === 'sheriff_run' &&
+    action.run === false;
   const expected = expectedActionType(state.phase.phase);
-  if (expected === undefined || expected !== action.type) {
+  if (!isWithdraw && (expected === undefined || expected !== action.type)) {
     return failure(
       'WRONG_PHASE',
       `Action ${action.type} is not allowed during ${state.phase.phase}.`,
@@ -408,7 +480,46 @@ function validateAction(state: GameState, action: GameAction): GameResult<never>
         return failure('INVALID_TARGET', 'The hunter must target another living player.');
       }
       return undefined;
+    case 'sheriff_run':
+      return undefined;
+    case 'sheriff_vote': {
+      if (
+        action.targetId !== null &&
+        (state.phase.candidates === undefined ||
+          !state.phase.candidates.includes(action.targetId) ||
+          !validateTargetAlive(state, action.targetId))
+      ) {
+        return failure('INVALID_TARGET', 'The sheriff vote must target a living candidate.');
+      }
+      return undefined;
+    }
+    case 'sheriff_badge': {
+      if (
+        action.targetId !== null &&
+        (action.targetId === actor.id || !validateTargetAlive(state, action.targetId))
+      ) {
+        return failure('INVALID_TARGET', 'The badge must go to another living player.');
+      }
+      return undefined;
+    }
+    case 'sheriff_order': {
+      if (state.sheriffId !== actor.id) {
+        return failure('ROLE_FORBIDDEN', 'Only the sheriff may choose the speech order.');
+      }
+      if (action.direction !== 'left' && action.direction !== 'right') {
+        return failure('INVALID_TARGET', 'Speech order must be left or right.');
+      }
+      return undefined;
+    }
   }
+}
+
+function tallyOf(targetIds: readonly (string | null)[]): Readonly<Record<string, number>> {
+  const counts = new Map<string, number>();
+  for (const targetId of targetIds) {
+    if (targetId !== null) counts.set(targetId, (counts.get(targetId) ?? 0) + 1);
+  }
+  return Object.fromEntries(counts);
 }
 
 function plurality(targetIds: readonly (string | null)[]): {
@@ -522,8 +633,23 @@ function hunterEligibleFromPending(state: GameState): readonly string[] {
   });
 }
 
-function enterLastWords(state: GameState, resumePhase: GamePhase): StateEvents {
-  const queue = [...state.pendingDeaths];
+/**
+ * 遗言规则（网易/官方）：夜晚死亡只有首夜有遗言；白天死亡（放逐、自爆）都有遗言；
+ * 被猎人枪带走的人没有遗言。
+ */
+function lastWordsQueue(state: GameState, resumePhase: GamePhase): readonly string[] {
+  return state.pendingDeaths.filter((playerId) => {
+    if (state.pendingDeathCauses[playerId] === 'hunter') return false;
+    if (resumePhase === 'discussion') return state.round === 1;
+    return true;
+  });
+}
+
+function enterLastWords(
+  state: GameState,
+  resumePhase: GamePhase,
+  queue: readonly string[] = lastWordsQueue(state, resumePhase),
+): StateEvents {
   if (queue.length === 0) {
     return resumeAfterSpeeches(state, resumePhase);
   }
@@ -533,19 +659,214 @@ function enterLastWords(state: GameState, resumePhase: GamePhase): StateEvents {
   });
 }
 
-function enterDiscussion(state: GameState): StateEvents {
-  const queue = sortedIds(livingPlayers(state));
-  if (queue.length === 0) return changePhase(state, 'voting', [], { voteRound: 1 });
+/**
+ * 发言顺序：有警长时由警长首日选警左/警右，之后每天反向，警长永远最后发言（归票）；
+ * 无警长时从死者下一位开始，平安夜则按天数轮换起点。
+ */
+function speechOrderFor(state: GameState, startAfterId?: string): readonly string[] {
+  const living = sortedIds(livingPlayers(state));
+  const total = state.preset;
+  const seatOf = (id: string): number => playerById(state, id)?.seat ?? 0;
+  const sheriffId =
+    state.sheriffId !== undefined && living.includes(state.sheriffId) ? state.sheriffId : undefined;
+  if (sheriffId === undefined) {
+    const anchorSeat = startAfterId !== undefined ? seatOf(startAfterId) : undefined;
+    const startSeat = anchorSeat ?? ((state.round - 1) % total) + 1;
+    const distance = (id: string): number =>
+      (((seatOf(id) - startSeat + total) % total) + total) % total;
+    return [...living].sort((left, right) => distance(left) - distance(right));
+  }
+  const sheriffSeat = seatOf(sheriffId);
+  const step = state.speechDirection === 'right' ? -1 : 1;
+  const distance = (id: string): number =>
+    ((((seatOf(id) - sheriffSeat) * step) % total) + total) % total;
+  const others = living
+    .filter((id) => id !== sheriffId)
+    .sort((left, right) => distance(left) - distance(right));
+  return [...others, sheriffId];
+}
+
+function enterDiscussion(state: GameState, startAfterId?: string): StateEvents {
+  const living = sortedIds(livingPlayers(state));
+  if (living.length === 0) return changePhase(state, 'voting', [], { voteRound: 1 });
+  if (
+    state.sheriffId !== undefined &&
+    living.includes(state.sheriffId) &&
+    state.speechDirection === undefined
+  ) {
+    return changePhase(state, 'sheriff_order', [state.sheriffId]);
+  }
+  const queue = speechOrderFor(state, startAfterId);
   return changePhase(state, 'discussion', [queue[0] as string], {
     speakerQueue: queue,
   });
 }
 
 function resumeAfterSpeeches(state: GameState, resumePhase: GamePhase): StateEvents {
+  const startAfterId = resumePhase === 'discussion' ? state.pendingDeaths[0] : undefined;
+  const cleaned: GameState = { ...state, pendingDeaths: [], pendingDeathCauses: {} };
   if (resumePhase === 'discussion') {
-    return enterDiscussion({ ...state, pendingDeaths: [], pendingDeathCauses: {} });
+    if (cleaned.round === 1 && cleaned.sheriffElectionDone !== true) {
+      return enterSheriffSignup(cleaned);
+    }
+    return enterDiscussion(cleaned, startAfterId);
   }
-  return changePhase({ ...state, pendingDeaths: [], pendingDeathCauses: {} }, 'resolution', []);
+  return changePhase(cleaned, 'resolution', []);
+}
+
+/** 警长死亡时先决定移交/撕警徽，再进入遗言/结算。 */
+function routeAfterDeath(state: GameState, resumePhase: GamePhase): StateEvents {
+  if (state.sheriffId !== undefined && state.pendingDeaths.includes(state.sheriffId)) {
+    return changePhase(state, 'sheriff_badge', [state.sheriffId], { resumePhase });
+  }
+  return enterLastWords(state, resumePhase);
+}
+
+function enterSheriffSignup(state: GameState): StateEvents {
+  return changePhase(state, 'sheriff_signup', sortedIds(livingPlayers(state)));
+}
+
+function enterSheriffVote(
+  state: GameState,
+  voteRound: 1 | 2,
+  candidates: readonly string[],
+): StateEvents {
+  const voters = sortedIds(livingPlayers(state)).filter((id) => !candidates.includes(id));
+  if (voters.length === 0) return finishElection(state, undefined);
+  return changePhase(state, 'sheriff_vote', voters, { voteRound, candidates });
+}
+
+/**
+ * 竞选结束：警长就任后，首日才公布昨夜死讯（网易顺序：上警 → 死讯 → 遗言 → 警长定顺序）。
+ */
+function finishElection(state: GameState, sheriffId: string | undefined): StateEvents {
+  const elected: GameState = {
+    ...state,
+    sheriffElectionDone: true,
+    ...(sheriffId === undefined ? {} : { sheriffId }),
+  };
+  const event = appendEvents(elected, [
+    {
+      kind: 'sheriff.elected',
+      visibility: PUBLIC,
+      payload: { sheriffId: sheriffId ?? null },
+    },
+  ]);
+  const next = dawnWasRevealed(event.state)
+    ? enterDiscussion(event.state)
+    : revealDawn(event.state);
+  return mergeEvents(event, next);
+}
+
+/**
+ * 公布昨夜死讯并停留一个 dawn 阶段供法官播报；从第二天起警长发言方向每天反向。
+ * 后续（再次 advance）才进入猎人开枪 / 遗言 / 发言。
+ */
+function revealDawn(state: GameState): StateEvents {
+  const base: GameState =
+    state.round > 1 && state.speechDirection !== undefined
+      ? { ...state, speechDirection: flipDirection(state.speechDirection) }
+      : state;
+  const revealed = appendEvents(base, [
+    {
+      kind: 'dawn.revealed',
+      visibility: PUBLIC,
+      payload: { deadPlayerIds: base.pendingDeaths },
+    },
+  ]);
+  return mergeEvents(revealed, changePhase(revealed.state, 'dawn', []));
+}
+
+/** 死讯已公布后的天亮推进：猎人开枪 → 胜负 → 遗言/发言。 */
+function continueAfterDawn(state: GameState): StateEvents {
+  const hunterIds = hunterEligibleFromPending(state);
+  if (hunterIds.length > 0) {
+    return changePhase(state, 'hunter_shot', hunterIds, { resumePhase: 'discussion' });
+  }
+  const won = endIfWon(state);
+  if (won !== undefined) return won;
+  return routeAfterDeath(state, 'discussion');
+}
+
+/** 狼人自爆：公开身份并直接进入黑夜；竞选阶段自爆吞掉当日警徽。 */
+function explodeWolf(
+  state: GameState,
+  action: Extract<GameAction, { type: 'wolf_explode' }>,
+): GameResult {
+  const invalid = validateAction(state, action);
+  if (invalid !== undefined) return invalid;
+  const actor = playerById(state, action.actorId) as GamePlayer & { role: 'werewolf' };
+  let current = applyDeaths(state, {
+    ...state.pendingDeathCauses,
+    [actor.id]: 'explode',
+  });
+  const drafts: EventDraft[] = [
+    { kind: 'action.accepted', visibility: SERVER, payload: { action } },
+    {
+      kind: 'player.died',
+      visibility: PUBLIC,
+      payload: { playerId: actor.id, cause: 'explode' },
+    },
+    {
+      kind: 'wolf.exploded',
+      visibility: PUBLIC,
+      payload: { playerId: actor.id, phase: state.phase.phase },
+    },
+  ];
+  if (ELECTION_PHASES.has(state.phase.phase)) {
+    current = { ...current, sheriffElectionDone: true };
+    drafts.push({
+      kind: 'sheriff.elected',
+      visibility: PUBLIC,
+      payload: { sheriffId: null, swallowed: true },
+    });
+  } else if (current.sheriffId === actor.id) {
+    current = omitSheriff(current);
+    drafts.push({
+      kind: 'sheriff.badge',
+      visibility: PUBLIC,
+      payload: { fromId: actor.id, toId: null, torn: true },
+    });
+  }
+  const withEvents = appendEvents(current, drafts);
+  const won = endIfWon(withEvents.state);
+  if (won !== undefined) return result(mergeEvents(withEvents, won));
+  return result(
+    mergeEvents(withEvents, enterLastWords(withEvents.state, 'resolution', [actor.id])),
+  );
+}
+
+function weightedPlurality(
+  entries: readonly { readonly targetId: string | null; readonly actorId: string }[],
+  sheriffId: string | undefined,
+): {
+  readonly winner?: string;
+  readonly tied: readonly string[];
+  readonly tally: Readonly<Record<string, number>>;
+} {
+  const counts = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.targetId === null) continue;
+    const weight = entry.actorId === sheriffId ? 1.5 : 1;
+    counts.set(entry.targetId, (counts.get(entry.targetId) ?? 0) + weight);
+  }
+  const tally = Object.fromEntries(counts);
+  if (counts.size === 0) return { tied: [], tally };
+  const maximum = Math.max(...counts.values());
+  const tied = [...counts.entries()]
+    .filter(([, count]) => count === maximum)
+    .map(([targetId]) => targetId)
+    .sort();
+  return tied.length === 1 ? { winner: tied[0] as string, tied, tally } : { tied, tally };
+}
+
+/** 平票 PK：平票玩家依次发言后再投一轮（voteRound=2）。 */
+function enterPkSpeeches(state: GameState, tied: readonly string[]): StateEvents {
+  return changePhase(state, 'discussion', [tied[0] as string], {
+    speakerQueue: tied,
+    candidates: tied,
+    voteRound: 2,
+  });
 }
 
 function enterVoting(
@@ -564,7 +885,10 @@ function resolveVote(state: GameState): StateEvents {
   const actions = Object.values(state.phase.submissions).filter(
     (action): action is Extract<GameAction, { type: 'day_vote' }> => action.type === 'day_vote',
   );
-  const resolution = plurality(actions.map((action) => action.targetId));
+  const resolution = weightedPlurality(
+    actions.map((action) => ({ targetId: action.targetId, actorId: action.actorId })),
+    state.sheriffId,
+  );
   const voteRound = state.phase.voteRound ?? 1;
   const voteEvent = appendEvents(state, [
     {
@@ -572,6 +896,8 @@ function resolveVote(state: GameState): StateEvents {
       visibility: PUBLIC,
       payload: {
         voteRound,
+        votes: actions.map((action) => ({ actorId: action.actorId, targetId: action.targetId })),
+        tally: resolution.tally,
         ...(resolution.winner === undefined ? {} : { eliminatedId: resolution.winner }),
         tiedIds: resolution.tied,
       },
@@ -579,8 +905,7 @@ function resolveVote(state: GameState): StateEvents {
   ]);
   if (resolution.winner === undefined) {
     if (voteRound === 1 && resolution.tied.length > 1) {
-      const runoff = enterVoting(voteEvent.state, 2, resolution.tied);
-      return mergeEvents(voteEvent, runoff);
+      return mergeEvents(voteEvent, enterPkSpeeches(voteEvent.state, resolution.tied));
     }
     const resolutionPhase = changePhase(voteEvent.state, 'resolution', []);
     return mergeEvents(voteEvent, resolutionPhase);
@@ -603,7 +928,7 @@ function resolveVote(state: GameState): StateEvents {
   }
   const won = endIfWon(deathEvent.state);
   if (won !== undefined) return mergeEvents(mergeEvents(voteEvent, deathEvent), won);
-  const speeches = enterLastWords(deathEvent.state, 'resolution');
+  const speeches = routeAfterDeath(deathEvent.state, 'resolution');
   return mergeEvents(mergeEvents(voteEvent, deathEvent), speeches);
 }
 
@@ -618,7 +943,11 @@ function settleCompletedPhase(state: GameState): StateEvents {
         (action): action is Extract<GameAction, { type: 'werewolf_vote' }> =>
           action.type === 'werewolf_vote',
       );
-      const selected = plurality(actions.map((action) => action.targetId)).winner;
+      // 狼刀平票：在平票目标中按种子随机选一人（官方 App 规则），保证回放一致。
+      const tally = plurality(actions.map((action) => action.targetId));
+      const selected =
+        tally.winner ??
+        (tally.tied.length > 0 ? seededPick(tally.tied, state.seed, state.round) : undefined);
       const updated: GameState = {
         ...state,
         night:
@@ -633,18 +962,158 @@ function settleCompletedPhase(state: GameState): StateEvents {
     case 'night_witch':
       return resolveNight(state);
     case 'last_words':
+      return resumeAfterSpeeches(state, state.phase.resumePhase ?? 'resolution');
     case 'discussion': {
       const queue = state.phase.speakerQueue?.slice(1) ?? [];
       if (queue.length > 0) {
-        return changePhase(state, state.phase.phase, [queue[0] as string], {
+        return changePhase(state, 'discussion', [queue[0] as string], {
           speakerQueue: queue,
-          ...(state.phase.resumePhase === undefined
-            ? {}
-            : { resumePhase: state.phase.resumePhase }),
+          ...(state.phase.candidates === undefined ? {} : { candidates: state.phase.candidates }),
+          ...(state.phase.voteRound === undefined ? {} : { voteRound: state.phase.voteRound }),
         });
       }
-      if (state.phase.phase === 'discussion') return enterVoting(state, 1);
-      return resumeAfterSpeeches(state, state.phase.resumePhase ?? 'resolution');
+      if (state.phase.voteRound === 2) return enterVoting(state, 2, state.phase.candidates ?? []);
+      return enterVoting(state, 1);
+    }
+    case 'sheriff_signup': {
+      const candidates = sortedIds(livingPlayers(state)).filter(
+        (id) =>
+          (state.phase.submissions[id] as Extract<GameAction, { type: 'sheriff_run' }> | undefined)
+            ?.run === true,
+      );
+      if (candidates.length === 0) return finishElection(state, undefined);
+      // 只有一人上警：直接当选警长。
+      if (candidates.length === 1) return finishElection(state, candidates[0]);
+      return changePhase(state, 'sheriff_campaign', [candidates[0] as string], {
+        speakerQueue: candidates,
+        candidates,
+      });
+    }
+    case 'sheriff_campaign': {
+      const speakerId = state.phase.eligibleActorIds[0];
+      const action = speakerId === undefined ? undefined : state.phase.submissions[speakerId];
+      const candidates = state.phase.candidates ?? [];
+      const voteRound = state.phase.voteRound ?? 1;
+      if (action?.type === 'sheriff_run' && action.run === false) {
+        // 退水：退出竞选，不可投票也不可被选；只剩一人时直接当选。
+        const remaining = candidates.filter((id) => id !== speakerId);
+        const withdrawn = appendEvents(state, [
+          {
+            kind: 'sheriff.withdraw',
+            visibility: PUBLIC,
+            payload: { playerId: speakerId, candidateIds: remaining },
+          },
+        ]);
+        if (remaining.length === 0) {
+          return mergeEvents(withdrawn, finishElection(withdrawn.state, undefined));
+        }
+        if (remaining.length === 1) {
+          return mergeEvents(withdrawn, finishElection(withdrawn.state, remaining[0]));
+        }
+        const queue = (state.phase.speakerQueue ?? [])
+          .slice(1)
+          .filter((id) => remaining.includes(id));
+        if (queue.length === 0) {
+          return mergeEvents(
+            withdrawn,
+            enterSheriffVote(withdrawn.state, voteRound === 2 ? 2 : 1, remaining),
+          );
+        }
+        return mergeEvents(
+          withdrawn,
+          changePhase(withdrawn.state, 'sheriff_campaign', [queue[0] as string], {
+            speakerQueue: queue,
+            candidates: remaining,
+            ...(voteRound === 1 ? {} : { voteRound: 2 }),
+          }),
+        );
+      }
+      const queue = (state.phase.speakerQueue ?? []).slice(1);
+      if (queue.length > 0) {
+        return changePhase(state, 'sheriff_campaign', [queue[0] as string], {
+          speakerQueue: queue,
+          candidates,
+          ...(voteRound === 1 ? {} : { voteRound: 2 }),
+        });
+      }
+      return enterSheriffVote(state, voteRound === 2 ? 2 : 1, candidates);
+    }
+    case 'sheriff_vote': {
+      const actions = Object.values(state.phase.submissions).filter(
+        (action): action is Extract<GameAction, { type: 'sheriff_vote' }> =>
+          action.type === 'sheriff_vote',
+      );
+      const tally = plurality(actions.map((action) => action.targetId));
+      const voteRound = state.phase.voteRound ?? 1;
+      const resolved = appendEvents(state, [
+        {
+          kind: 'vote.resolved',
+          visibility: PUBLIC,
+          payload: {
+            scope: 'sheriff',
+            voteRound,
+            votes: actions.map((action) => ({
+              actorId: action.actorId,
+              targetId: action.targetId,
+            })),
+            tally: tallyOf(actions.map((action) => action.targetId)),
+            tiedIds: tally.tied,
+            ...(tally.winner === undefined ? {} : { sheriffId: tally.winner }),
+          },
+        },
+      ]);
+      if (tally.winner !== undefined) {
+        return mergeEvents(resolved, finishElection(resolved.state, tally.winner));
+      }
+      if (voteRound === 1 && tally.tied.length > 1) {
+        // 平票：平票者再发言，警下再投；再平票警徽流失。
+        return mergeEvents(
+          resolved,
+          changePhase(resolved.state, 'sheriff_campaign', [tally.tied[0] as string], {
+            speakerQueue: tally.tied,
+            candidates: tally.tied,
+            voteRound: 2,
+          }),
+        );
+      }
+      return mergeEvents(resolved, finishElection(resolved.state, undefined));
+    }
+    case 'sheriff_order': {
+      const action = Object.values(state.phase.submissions).find(
+        (entry): entry is Extract<GameAction, { type: 'sheriff_order' }> =>
+          entry.type === 'sheriff_order',
+      );
+      const direction = action?.direction ?? 'left';
+      const ordered: GameState = { ...state, speechDirection: direction };
+      const event = appendEvents(ordered, [
+        {
+          kind: 'sheriff.order',
+          visibility: PUBLIC,
+          payload: { sheriffId: state.sheriffId ?? null, direction },
+        },
+      ]);
+      return mergeEvents(event, enterDiscussion(event.state));
+    }
+    case 'sheriff_badge': {
+      const action = Object.values(state.phase.submissions).find(
+        (entry): entry is Extract<GameAction, { type: 'sheriff_badge' }> =>
+          entry.type === 'sheriff_badge',
+      );
+      const fromId = state.sheriffId;
+      const toId = action?.targetId ?? null;
+      const badgeState: GameState =
+        toId === null
+          ? (({ sheriffId: _removed, ...rest }) => rest)(state)
+          : { ...state, sheriffId: toId };
+      const badgeEvent = appendEvents(badgeState, [
+        {
+          kind: 'sheriff.badge',
+          visibility: PUBLIC,
+          payload: { fromId: fromId ?? null, toId },
+        },
+      ]);
+      const words = enterLastWords(badgeEvent.state, state.phase.resumePhase ?? 'resolution');
+      return mergeEvents(badgeEvent, words);
     }
     case 'voting':
       return resolveVote(state);
@@ -673,7 +1142,7 @@ function settleCompletedPhase(state: GameState): StateEvents {
       if (won !== undefined) {
         return shotEvent === undefined ? won : mergeEvents(shotEvent, won);
       }
-      const words = enterLastWords(afterShot, state.phase.resumePhase ?? 'resolution');
+      const words = routeAfterDeath(afterShot, state.phase.resumePhase ?? 'resolution');
       return shotEvent === undefined ? words : mergeEvents(shotEvent, words);
     }
     default:
@@ -777,8 +1246,25 @@ function applyAcceptedAction(state: GameState, action: GameAction): StateEvents 
 }
 
 export function submitAction(state: GameState, action: GameAction): GameResult {
+  if (action.type === 'wolf_explode') return explodeWolf(state, action);
   const invalid = validateAction(state, action);
   if (invalid !== undefined) return invalid;
+  if (action.type === 'wolf_chat') {
+    const wolves = sortedIds(livingRole(state, 'werewolf'));
+    const chatted = appendEvents(state, [
+      {
+        kind: 'action.accepted',
+        visibility: SERVER,
+        payload: { action },
+      },
+      {
+        kind: 'wolf.chat',
+        visibility: { kind: 'players', playerIds: wolves },
+        payload: { actorId: action.actorId, message: action.message.trim().slice(0, 500) },
+      },
+    ]);
+    return result(chatted);
+  }
   const accepted = applyAcceptedAction(state, action);
   if (!isPhaseComplete(accepted.state)) return result(accepted);
   const settled = settleCompletedPhase(accepted.state);
@@ -788,24 +1274,12 @@ export function submitAction(state: GameState, action: GameAction): GameResult {
 function passiveAdvance(state: GameState): StateEvents {
   switch (state.phase.phase) {
     case 'dawn': {
-      const revealed = appendEvents(state, [
-        {
-          kind: 'dawn.revealed',
-          visibility: PUBLIC,
-          payload: { deadPlayerIds: state.pendingDeaths },
-        },
-      ]);
-      const hunterIds = hunterEligibleFromPending(revealed.state);
-      if (hunterIds.length > 0) {
-        const hunter = changePhase(revealed.state, 'hunter_shot', hunterIds, {
-          resumePhase: 'discussion',
-        });
-        return mergeEvents(revealed, hunter);
+      if (dawnWasRevealed(state)) return continueAfterDawn(state);
+      // 首日先上警竞选，警长就任后再公布死讯（网易流程）。
+      if (state.round === 1 && state.sheriffElectionDone !== true) {
+        return enterSheriffSignup(state);
       }
-      const won = endIfWon(revealed.state);
-      if (won !== undefined) return mergeEvents(revealed, won);
-      const words = enterLastWords(revealed.state, 'discussion');
-      return mergeEvents(revealed, words);
+      return revealDawn(state);
     }
     case 'resolution': {
       const won = endIfWon(state);
@@ -878,6 +1352,30 @@ export function chooseFallbackAction(state: GameState, actorId: string): GameAct
     }
     case 'hunter_shot':
       return { type: 'hunter_shot', actorId, targetId: null };
+    case 'sheriff_signup':
+      return {
+        type: 'sheriff_run',
+        actorId,
+        run: actor.role === 'seer' || actor.role === 'werewolf',
+      };
+    case 'sheriff_campaign':
+      return { type: 'finish_speech', actorId };
+    case 'sheriff_vote': {
+      const candidates = state.phase.candidates ?? [];
+      return { type: 'sheriff_vote', actorId, targetId: bySeat(candidates) ?? null };
+    }
+    case 'sheriff_badge': {
+      const heirs = livingPlayers(state)
+        .filter((player) => player.id !== actorId)
+        .map((player) => player.id);
+      return { type: 'sheriff_badge', actorId, targetId: bySeat(heirs) ?? null };
+    }
+    case 'sheriff_order':
+      return {
+        type: 'sheriff_order',
+        actorId,
+        direction: (actor.seat + state.round) % 2 === 0 ? 'left' : 'right',
+      };
     default:
       return undefined;
   }

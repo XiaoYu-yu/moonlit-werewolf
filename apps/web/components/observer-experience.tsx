@@ -21,7 +21,7 @@ import {
   OBSERVER_FALLBACK_GUIDANCE,
 } from '@/lib/observer-thoughts';
 import type { ActiveAiDecision, AiThoughtSource, ObserverAiThought } from '@/lib/observer-thoughts';
-import { haptic, playUiTone } from '@/lib/sensory';
+import { playUiTone } from '@/lib/sensory';
 
 import { useUiPreferences } from './app-providers';
 import { Icons } from './icons';
@@ -48,6 +48,11 @@ const phaseLabels: Record<GamePhase, string> = {
   night_witch: '女巫行动',
   dawn: '黎明结算',
   last_words: '遗言阶段',
+  sheriff_signup: '警长报名',
+  sheriff_campaign: '警长竞选发言',
+  sheriff_vote: '警长投票',
+  sheriff_badge: '警徽处置',
+  sheriff_order: '警长定发言顺序',
   discussion: '白天发言',
   voting: '放逐投票',
   hunter_shot: '猎人开枪',
@@ -59,6 +64,10 @@ const actionLabels: Readonly<Record<string, string>> = {
   speak: '公开发言',
   vote: '放逐投票',
   night: '夜间技能',
+  wolf_chat: '狼队夜聊',
+  sheriff_run: '警长报名',
+  sheriff_vote: '警长投票',
+  sheriff_badge: '警徽移交',
   acknowledge_role: '确认身份',
   guard: '守卫选择',
   werewolf_vote: '狼人袭击',
@@ -274,7 +283,6 @@ export function ObserverExperience({
     if (previousPhase.current && previousPhase.current !== phase) {
       const tone = phaseTone(phase);
       playUiTone(tone, preferences);
-      haptic(tone === 'reveal' ? 'reveal' : tone === 'tap' ? 'tap' : 'confirm', preferences);
     }
     previousPhase.current = phase;
   }, [phase, preferences]);

@@ -127,6 +127,9 @@ importers:
       '@werewolf/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@werewolf/game-core':
+        specifier: workspace:*
+        version: link:../../packages/game-core
       motion:
         specifier: ^12.34.5
         version: 12.42.2(react-dom@19.2.7(react@19.2.7))(react@19.2.7)

@@ -11,6 +11,17 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+export function createSeededRandom(seed: number): () => number {
+  return mulberry32(seed);
+}
+
+/** 按种子与回合确定性抽取一项（狼刀平票随机等场景），保证回放一致。 */
+export function seededPick<T>(items: readonly T[], seed: number, round: number): T | undefined {
+  if (items.length === 0) return undefined;
+  const random = mulberry32((seed ^ Math.imul(round + 1, 0x9e3779b9)) >>> 0);
+  return items[Math.floor(random() * items.length)];
+}
+
 export function shuffleRoles(roles: readonly Role[], seed: number): readonly Role[] {
   const shuffled = [...roles];
   const random = mulberry32(seed);

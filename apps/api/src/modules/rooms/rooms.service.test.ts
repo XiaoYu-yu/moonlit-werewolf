@@ -9,6 +9,7 @@ import {
   aiTurnMaxOutputTokens,
   appendAiThoughtEntry,
   buildAiConversationContext,
+  isMostlyChinese,
   MAX_AI_MEMORY_SUMMARY_CHARS,
   MAX_AI_PROMPT_CHAT_CHARS,
   MAX_AI_PROMPT_CHAT_MESSAGES,
@@ -18,6 +19,25 @@ import {
   storeAiMemorySummary,
 } from './rooms.service.js';
 import type { PublicRoomState } from './rooms.types.js';
+
+describe('isMostlyChinese 语言守卫', () => {
+  it('接受含座位号与少量英文专有名词的中文', () => {
+    expect(isMostlyChinese('我查了2号，他是好人，暂时相信他。')).toBe(true);
+    expect(isMostlyChinese('Kimi 模型认为3号发言矛盾，先出3号。')).toBe(true);
+  });
+  it('拒绝英文兜底叙述与纯英文', () => {
+    expect(
+      isMostlyChinese(
+        'Logical fallback (guard): Target 6 is not self and not the previous guard target.',
+      ),
+    ).toBe(false);
+    expect(isMostlyChinese('Night falls with no public information.')).toBe(false);
+  });
+  it('拒绝空串与无汉字文本', () => {
+    expect(isMostlyChinese('')).toBe(false);
+    expect(isMostlyChinese('12345 678')).toBe(false);
+  });
+});
 
 function aiSeatConfigs() {
   return [2, 3, 4, 5, 6].map((seatNumber) => ({
@@ -185,6 +205,7 @@ describe('RoomsService', () => {
   it('automatically advances an AI-only match through actions and settlement', async () => {
     vi.useFakeTimers();
     vi.stubEnv('AI_OBSERVER_ACTION_DELAY_MS', '1');
+    vi.stubEnv('AI_WOLF_CHAT', '0');
     const execute = vi.fn(async (data: AiTurnJobData): Promise<AiTurnJobResult> => ({
       action: data.fallbackAction,
       attempts: 1,
@@ -268,6 +289,7 @@ describe('RoomsService', () => {
   it('publishes a real provider summary privately before applying the observer action', async () => {
     vi.useFakeTimers();
     vi.stubEnv('AI_OBSERVER_ACTION_DELAY_MS', '50');
+    vi.stubEnv('AI_WOLF_CHAT', '0');
     const summary = '公开信息不足，但二号的选择与前一轮发言冲突，因此本回合优先选择二号。';
     const visibleAnalysis = observerNarrative(summary).visibleAnalysis;
     const execute = vi.fn(async (data: AiTurnJobData): Promise<AiTurnJobResult> => ({
@@ -386,6 +408,7 @@ describe('RoomsService', () => {
   it('gives the first live night request an exact one-of protocol and target mapping', async () => {
     vi.useFakeTimers();
     vi.stubEnv('AI_OBSERVER_ACTION_DELAY_MS', '1');
+    vi.stubEnv('AI_WOLF_CHAT', '0');
     const execute = vi.fn(
       (_data: AiTurnJobData) =>
         new Promise<AiTurnJobResult>(() => {
@@ -698,6 +721,7 @@ describe('RoomsService', () => {
   it('does not attribute a provider result with inapplicable control fields', async () => {
     vi.useFakeTimers();
     vi.stubEnv('AI_OBSERVER_ACTION_DELAY_MS', '50');
+    vi.stubEnv('AI_WOLF_CHAT', '0');
     const contradictorySummary = '这个摘要附带了当前动作不适用的发言字段。';
     const execute = vi.fn(async (data: AiTurnJobData): Promise<AiTurnJobResult> => ({
       action: {
@@ -792,6 +816,7 @@ describe('RoomsService', () => {
   it('freezes a resolved observer turn while paused and resumes it without another provider call', async () => {
     vi.useFakeTimers();
     vi.stubEnv('AI_OBSERVER_ACTION_DELAY_MS', '50');
+    vi.stubEnv('AI_WOLF_CHAT', '0');
     let resolveTurn: ((result: AiTurnJobResult) => void) | undefined;
     const execute = vi.fn(
       () =>
@@ -1164,6 +1189,7 @@ describe('RoomsService', () => {
   });
 
   it('persists a human speech before building the next AI prompt', () => {
+    vi.stubEnv('AI_WOLF_CHAT', '0');
     const execute = vi.fn(
       (_data: AiTurnJobData) =>
         new Promise<AiTurnJobResult>(() => {
@@ -1191,6 +1217,11 @@ describe('RoomsService', () => {
       idempotencyKey: 'finish-human-speech',
       type: 'finish_speech',
     });
+    // 第一夜后可能插入警长竞选；推进到白天发言后再检查 AI 发言请求。
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      if (rooms.getPublic(created.room.code).phase === 'discussion') break;
+      rooms.hostControl(created.room.code, created.session.token, 'advance');
+    }
 
     const speakJob = [...execute.mock.calls]
       .reverse()
@@ -1357,5 +1388,30 @@ describe('RoomsService', () => {
     expect(snapshot.chatHistory).toHaveLength(MAX_PUBLIC_CHAT_HISTORY);
     expect(snapshot.chatHistory[0]?.message).toBe('消息 7');
     expect(snapshot.chatHistory.at(-1)?.message).toBe(`消息 ${MAX_PUBLIC_CHAT_HISTORY + 6}`);
+  });
+
+  it('schedules wolf-only night chat before the kill vote and keeps it out of public view', async () => {
+    vi.useFakeTimers();
+    vi.stubEnv('AI_OBSERVER_ACTION_DELAY_MS', '1');
+    const wolfLine = '狼队内部沟通：今晚优先刀三号。';
+    const execute = vi.fn(async (data: AiTurnJobData): Promise<AiTurnJobResult> => ({
+      action:
+        data.actionType === 'wolf_chat'
+          ? { ...data.fallbackAction, message: wolfLine }
+          : data.fallbackAction,
+      attempts: 1,
+      usedFallback: false,
+      failureReasons: [],
+      costCents: 0,
+    }));
+    rooms = new RoomsService(admin, { execute } as unknown as AiTurnQueueService);
+    const created = rooms.createAiObserver(inviteCode, 6, observerLineup());
+    await advanceObserverUntilProviderCall(execute);
+    const firstJob = execute.mock.calls[0]?.[0];
+    expect(firstJob?.actionType).toBe('wolf_chat');
+    const firstPrompt = firstJob?.request.messages.find((message) => message.role === 'user');
+    expect(firstPrompt?.content).toContain('狼队夜聊');
+    await advanceAutomatedRoomToEnd(rooms, created.room.code);
+    expect(JSON.stringify(rooms.getPublic(created.room.code))).not.toContain(wolfLine);
   });
 });

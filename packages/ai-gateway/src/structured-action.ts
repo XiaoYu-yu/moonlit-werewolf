@@ -31,6 +31,7 @@ const AI_ACTION_KEYS = new Set([
   'targetSeatId',
   'abstain',
   'useHeal',
+  'run',
   'memorySummary',
   'decisionSummary',
   'visibleAnalysis',
@@ -69,6 +70,10 @@ export function hasConsistentAiActionControls(input: unknown, expectedType: AiAc
   if (hasHeal && value.useHeal !== null && typeof value.useHeal !== 'boolean') {
     return false;
   }
+  const hasRun = hasOwn(value, 'run');
+  if (hasRun && value.run !== null && typeof value.run !== 'boolean') {
+    return false;
+  }
 
   const message = typeof value.message === 'string' ? value.message.trim() : '';
   const targetSeatId = typeof value.targetSeatId === 'string' ? value.targetSeatId.trim() : '';
@@ -77,9 +82,20 @@ export function hasConsistentAiActionControls(input: unknown, expectedType: AiAc
   const isAbstain = value.abstain === true;
   const isHeal = value.useHeal === true;
 
-  if (expectedType === 'speak') {
-    return !hasActiveTarget && !isAbstain && !isHeal && hasActiveMessage;
+  if (expectedType === 'speak' || expectedType === 'wolf_chat') {
+    return !hasActiveTarget && !isAbstain && !isHeal && !hasRun && hasActiveMessage;
   }
+  if (expectedType === 'sheriff_run') {
+    return (
+      hasRun &&
+      typeof value.run === 'boolean' &&
+      !hasActiveMessage &&
+      !hasActiveTarget &&
+      !isAbstain &&
+      !isHeal
+    );
+  }
+  if (hasRun) return false;
 
   if (hasActiveMessage) return false;
   if (expectedType === 'vote' && isHeal) return false;
@@ -159,6 +175,16 @@ export function parseStructuredAction(
       ...summaries,
     };
   }
+  if (expectedType === 'wolf_chat') {
+    return {
+      type: 'wolf_chat',
+      message: (value.message as string).trim().slice(0, 500),
+      ...summaries,
+    };
+  }
+  if (expectedType === 'sheriff_run') {
+    return { type: 'sheriff_run', run: value.run === true, ...summaries };
+  }
 
   const abstain = value.abstain === true;
   if (abstain) {
@@ -196,6 +222,7 @@ export function buildRepairMessages(
       role: 'user',
       content:
         `上一个回复不符合协议。只返回一个 JSON 对象，不要 Markdown。` +
+        `所有自然语言字段（message、decisionSummary、visibleAnalysis）必须使用简体中文，禁止英文句子。` +
         `type 必须为 "${actionType}"。` +
         `必须继续严格遵守最初用户消息中 instruction 指定的角色语义、可选格式和 one-of 约束；原始 instruction 没有列出的操作字段必须省略。` +
         (allowedSeatIds.length > 0
@@ -217,6 +244,12 @@ export function deterministicAction(
 ): AiAction {
   if (type === 'speak') {
     return { type: 'speak', message: '我暂时没有更多信息，先听听其他人的发言。' };
+  }
+  if (type === 'wolf_chat') {
+    return { type: 'wolf_chat', message: '我先听听队友的意见再定刀口。' };
+  }
+  if (type === 'sheriff_run') {
+    return { type: 'sheriff_run', run: false };
   }
   const firstSeat = [...allowedSeatIds].sort()[0];
   return firstSeat ? { type, targetSeatId: firstSeat } : { type, abstain: true };

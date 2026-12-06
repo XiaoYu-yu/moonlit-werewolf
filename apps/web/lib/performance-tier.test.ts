@@ -7,7 +7,6 @@ import { resolveRuntimeTier } from './performance-tier';
 const preferences: UiPreferences = {
   motionLevel: 'auto',
   soundEnabled: true,
-  hapticsEnabled: true,
   masterVolume: 0.7,
 };
 

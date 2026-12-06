@@ -1,13 +1,77 @@
 # Current Execution State
 
-Last updated: 2026-08-03
+Last updated: 2026-12-06
 
 ## Active phase
+
+Phase 17 "PC-only cleanup + GitHub docs refresh" is complete and locally verified. All mobile
+remnants are removed: the "轻触反馈" haptics switch (`navigator.vibrate`, `UiPreferences.hapticsEnabled`,
+`haptic()` calls in four components), the three touch-only `@media (hover: none)` blocks and stale
+`/* Tablet */ /* Mobile */` comments, the seven `imgs_ui/*_mobile.png` prototypes, and every
+"桌面端 + 手机端" requirement in `docs/UI_SCREEN_CONTENT_PROMPTS.md` (that doc also no longer lists
+警长 as excluded). README now describes the real product (NetEase-style full round, sheriff election,
+local demo vs live room, table UI) with six real 1280×720 screenshots under `docs/screenshots/`;
+`docs/GETTING_STARTED.md` explains the two game entries and `docs/ARCHITECTURE.md` shows the real
+phase list. Repository-wide Prettier was applied (32 previously unformatted Phase 10–16 files).
+Local-only and not yet pushed.
+
+Phase 16 "NetEase-style complete game" is implemented and locally verified. The engine
+(`packages/game-core`) now runs the full hosted-werewolf round — night guard/wolves/seer/witch →
+dawn deaths → first-day sheriff election (signup, campaign speeches, weighted vote, badge handover
+or tear) → sheriff speech direction → speeches → exile vote → last words → hunter shot → night
+loop → faction win. The Web local demo (`/room/DEMO6|DEMO9|DEMO12?mode=demo`) is driven by the real
+engine in the browser (`lib/demo-game.ts` DemoDriver) instead of scripted steps, and the game page
+is a hosted table (`components/table-stage.tsx`): judge narration column, round table with the
+human at seat 1, centre stage timer/speaker/tally, speech record, action dock. Details:
+`.codex/context/phases/16-netease-full-game.md`. Local-only and not yet pushed.
+
+Phase 15 "moonlit" unified UI design system is implemented and locally verified. A new
+`apps/web/app/design-system.css` (loaded last from the root layout) re-skins every screen — home
+(three modes), header/footer, Help/Settings dialogs, lobby, role reveal, day discussion, seat
+inspect, night action, wolf chat, sheriff, vote, dawn, result, connection gate, observer, admin —
+to one dark navy + gold token set, prioritising the user's 1280×720 viewport. The dialog centring
+bug (inline motion transform overwrote `translate(-50%,-50%)`) is fixed with a
+`.dialog-positioner` wrapper; the day stage is now a grid with the speaking banner as its first
+row; night is heading/body/confirm rows with the wolf chat as a right column. Details:
+`.codex/context/phases/15-moonlit-design-system.md`. Local-only and not yet pushed.
+
+Phase 14 "real hosted werewolf" flow is implemented and locally verified. The engine now runs a full
+first-night sheriff election (signup → campaign speeches → vote with one runoff → badge handover or
+tear on sheriff death), weighted 1.5 sheriff votes in day voting, and a wolves-only night chat channel
+(`wolf_chat`, repeatable, never consumes the night submission). The API schedules one wolf chat per
+wolf before its kill and prompts every new action type in Simplified Chinese. The Web adds a passive
+demo stepper (no clickable phase jumps), click-to-inspect seat dialogs, a four-state sheriff stage,
+a wolves-only night-chat panel with a human wolf input, an opening title cinematic that auto-dismisses
+into the lobby, a card-dealing cinematic on role reveal, and an "AI 思考中" chip beside the phase
+countdown. A separate fix forces all model natural-language output to Simplified Chinese
+(`isMostlyChinese` guard on observer summaries and public speech, Chinese fallbacks, Chinese-only
+system/repair prompts). Details: `.codex/context/phases/14-real-flow.md`. Local-only and not yet pushed.
+
+Phase 13 PC-only product and model-settings fix is complete and verified locally. Per the user's
+direction the product is now desktop-only: all 12 `@media (max-width: …)` mobile/tablet blocks were
+removed, the `chromium-mobile` Playwright project and four mobile specs + mobile visual baseline were
+deleted, and the model-settings provider-drawer input double-frame bug was fixed. Desktop pixels and
+the desktop-home visual baseline are unchanged. A full 1440×1000 browser audit found zero console
+errors and zero overflow. Details: `.codex/context/phases/13-pc-only.md`. Local-only and not yet pushed.
+
+Phase 12 game-feel effects layer is complete and verified locally: a route-loaded overlay module
+(`game-effects.tsx` + `game-effects.css`) adds hosted-werewolf phase cinematics, faction reveal
+burst, per-action skill flourishes, dawn/vote seals, a speaking equalizer, victory rays, countdown
+urgency, and WebAudio-synthesized game cues on top of the accepted Phase 09 layout. It also fixes a
+Phase 10 bug where the revealed role card was invisible. Resting home/lobby pixels and both visual
+baselines are unchanged. Details and evidence: `.codex/context/phases/12-game-feel-effects.md`.
+Local-only and not yet pushed.
 
 Phase 11 public documentation polish is complete. The repository now has a full project README
 with badges, screenshots, download/use/start/deploy sections, and a dedicated `docs/` system
 covering getting started, deployment, architecture, FAQ, contribution, and security. CI remains
 green on the publication history.
+
+Phase 10 UI polish layer is complete as a CSS-only follow-up on the accepted Phase 09 interface:
+layered shadows, per-accent button sheen/press physics, glass header/footer, gradient hero title,
+speaking pulse, role-card settle motion, styled scrollbars, and reduced-motion/hover-none guards.
+Details and evidence live in `.codex/context/phases/10-ui-polish.md`. The polish is local-only and
+not yet pushed to the public remote.
 
 ## 2026-08-03 — GitHub publication
 
@@ -33,6 +97,21 @@ green on the publication history.
 - Added `docs/GETTING_STARTED.md`, `docs/DEPLOYMENT.md`, `docs/ARCHITECTURE.md`,
   `docs/FAQ.md`, `docs/CONTRIBUTING.md`, `docs/SECURITY.md`, and `CHANGELOG.md`.
 - Prettier check passes; all README image links point to existing `imgs_ui/` files.
+
+## 2026-08-17 — UI polish layer
+
+- Appended a dated CSS-only polish layer to `apps/web/app/ui-refactor.css` (user-requested UI
+  optimization): layered shadow tokens, per-accent primary-button sheen/highlight/press physics,
+  glass header/footer with sticky home header, gradient hero title, luminous entry icons, phase-nav
+  transitions, table selection ring and speaking pulse, chat hover states and thin scrollbars,
+  role-card settle animation, target/vote card spring hover, and tabular-numeral timers.
+- DOM, realtime contracts, accessibility names, focus behavior, and test hooks are unchanged;
+  reduced-motion and hover-none guards cover every new effect.
+- Verification: prettier check pass, Web unit tests 32/32, `next build` pass, and reviewed
+  Playwright screenshots (desktop 1440, join panel, mobile 390) from a temporary `next start`
+  instance that was fully terminated afterward.
+- Playwright visual baselines intentionally not regenerated; they require a no-overflow assertion
+  plus human comparison per the Phase 06 decision.
 
 ## Work completed
 
@@ -182,11 +261,22 @@ green on the publication history.
 
 ## Immediate next actions
 
-1. Review the rendered GitHub README and docs pages; optionally add LICENSE, online demo, or
+1. Hand the Phase 16 complete game to the user. The user asked (2026-12-03) why the demo bots
+   cannot be given a model: the demo is deliberately local rule bots (no API, no key); the lobby now
+   says "本地规则 bot · 不调用模型" and links to the AI live-room flow. For model-driven bots the
+   user must double-click `一键启动狼人杀.cmd` themselves — from the tool session the launcher
+   fails with "Protected AI keys could not be decrypted by this Windows account" (DPAPI user scope),
+   so leave ports 3000/3001 free (no dev server started by the agent) before handing over. Then:
+   home → 创建房间 → invite code `MOONLIT-DEV` → 6/9/12 → per-seat Kimi/DeepSeek + personality →
+   "补齐 AI 并开始实时对局". After a forced kill of `next dev`, delete `apps/web/.next` before the
+   next dev start, otherwise `/room/[code]` serves 404 from a stale Turbopack cache (seen once).
+   Wait for feedback on bot behaviour (self-destruct, withdrawing from the sheriff race) and board
+   size before adding roles. Screenshots of full games: `output/demo-run-16/p9/` and `p12/`.
+2. Review the rendered GitHub README and docs pages; optionally add LICENSE, online demo, or
    release artifacts when the author decides to grant redistribution rights.
-2. Continue the documented external gates (Docker/Linux VPS, Redis/PostgreSQL, S3, HTTPS,
+3. Continue the documented external gates (Docker/Linux VPS, Redis/PostgreSQL, S3, HTTPS,
    device and load acceptance) before claiming a production deployment.
-3. Keep `.runtime/`, `docs/ui-research/`, and real credentials out of future pushes.
+4. Keep `.runtime/`, `docs/ui-research/`, and real credentials out of future pushes.
 
 ## Known environment constraints
 
@@ -220,6 +310,41 @@ green on the publication history.
 
 ## Validation state
 
+- Phase 17 (2026-12-06): `pnpm format:check` pass (whole repo); `pnpm typecheck` pass (all packages);
+  312/312 unit/integration tests; desktop Playwright 12/12 on isolated ports 3200/3201/4012 with
+  `CI=1` (3.3 min). E2E uses `.next-e2e`; ports 3000/3001 were left free for the launcher.
+- Phase 16 (2026-12-03): web strict typecheck + E2E typecheck pass; 312/312 unit/integration tests
+  (database 6, gateway 38, game-core 27, worker 23, web 48, api 170; run with
+  `vitest run --exclude "e2e/**"` from the root); desktop Playwright 12/12 on isolated ports
+  3200/3201/4012 with `CI=1` (`ai-thought-channel` needed its retry once: pause must land inside
+  the 2.5 s summary-read window). The demo E2E plays a complete 6-player game to the result and
+  restarts. Evidence: `output/demo-run-16/p9/` (9-player full game, 24 screens, 4 days to a
+  wolves win) and `output/demo-run-16/p12/` (12-player, 28 screens), both 1280×720 and
+  reproducible with `node e2e/support/demo-shots.mjs <6|9|12> <outDir>` against the dev server;
+  logs `e2e-final.log`, `vitest-full.log`. Dev server left running on 3000.
+- Phase 15 (2026-12-02): web strict typecheck pass; 292/292 unit/integration tests (database 6,
+  gateway 38, game-core 19, worker 23, web 36, api 170); desktop Playwright 12/12 on isolated ports
+  3200/3201/4012 with `CI=1` after regenerating the `desktop-home.png` baseline (311 KB) and making
+  the live-game sheriff-election wait tolerant of an AI fallback. Evidence: `output/ui-audit-after-5/`
+  (14 screens at 1280×720) and `output/ui-audit-after-5-1440/`, reproducible with
+  `node scripts/capture-ui-audit.mjs <dir> <width> <height>`.
+- Phase 14 (2026-12-02): strict typecheck pass (all packages); 292/292 unit/integration tests
+  (database 6, gateway 38, game-core 19, worker 23, web 36, api 170). Desktop Playwright 12/12 on
+  isolated ports 3200/3201/4012 with `CI=1`, including the desktop-home visual baseline (no
+  regeneration). API dist rebuilt and restarted with DPAPI-decrypted Kimi/DeepSeek keys; health 200
+  on `/api/v1/health`. Evidence screenshots in `output/phase14-flow/` (opening, deal, seat inspect,
+  wolf night chat, sheriff signup/campaign), reproducible via `scripts/capture-phase14.mjs`.
+- Phase 13 (2026-12-01): strict typecheck pass (all packages); web production build pass; 281/281
+  unit/integration tests; desktop Playwright 12/12 on isolated ports 3200/3201/4012 with `CI=1`,
+  including the desktop-home visual baseline (no regeneration). Full browser audit at 1440×1000:
+  0 console errors, 0 overflow. Mobile CSS breakpoints, mobile E2E project/specs, and mobile baseline
+  removed; desktop layout is now the single layout.
+- Phase 12 (2026-12-01): Prettier pass on changed files; strict typecheck pass (all packages + E2E);
+  281/281 unit/integration tests (gateway 38, database 6, game-core 16, worker 23, web 32, api 166);
+  web production build pass; Playwright 17/17 on isolated ports 3200/3201/4012 with `CI=1`, including
+  both visual baselines (no regeneration), the one-human/five-AI authoritative flow, demo five-stage
+  flow, and 320/390px boundaries. Evidence screenshots in `output/phase12-effects/`. Corepack-only
+  host used a session-local `.runtime/bin` pnpm shim; root scripts and system PATH unchanged.
 - Frozen clean install: 417 packages restored from the official registry; lock SHA-256 unchanged.
 - Formatting and strict typecheck: pass.
 - Unit/integration tests: 213 tests pass across gateway, database, game core, Web, Worker, and API.

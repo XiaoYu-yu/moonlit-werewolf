@@ -48,6 +48,7 @@ interface GameEvent {
   readonly type: string;
   readonly actorId?: string;
   readonly message?: string;
+  readonly phase?: string;
 }
 
 async function submitHumanNightAction(page: Page, role: PrivateState['role']): Promise<void> {
@@ -205,21 +206,48 @@ test('one human and five AI reach authoritative voting in a live match', async (
   expect(dawn.receivedAt - nightStartedAt).toBeLessThan(15_000);
   await expect(page.getByTestId('room-stage-day')).toBeVisible();
 
-  const publicHumanAliveAfterNight =
-    dawn.payload.game?.players.find((player) => player.id === privateState.playerId)?.alive ===
-    true;
+  // 首日先上警、后公布死讯：死讯公布前公开快照仍把夜晚死者显示为“存活”，真实生死以私密状态为准
   const postDawnPrivate = await waitForSocketEvent<PrivateState>(
     transcript,
     'player.private_state',
-    (state) =>
-      state.playerId === privateState.playerId && state.alive === publicHumanAliveAfterNight,
+    (state) => state.playerId === privateState.playerId,
     {
-      afterIndex: nightEventIndex,
-      description: 'waiting for private alive state after the first night',
+      afterIndex: transcript.events.indexOf(dawn),
+      description: 'waiting for the private state published after dawn',
     },
   );
   const humanAliveAfterNight = postDawnPrivate.payload.alive;
-  expect(humanAliveAfterNight).toBe(publicHumanAliveAfterNight);
+
+  if (humanAliveAfterNight) {
+    // First night is followed by the sheriff election: decline the run, then
+    // abstain in the sheriff vote so the authoritative flow reaches discussion.
+    await page.getByRole('button', { name: '不上警' }).click();
+    // 候选人演讲由服务端按节奏逐个播放；AI 候选人若因超时回退为不参选，选举会直接跳到讨论
+    const electionOutcome = await waitForSocketEvent<RoomSnapshot>(
+      transcript,
+      'room.snapshot',
+      (room) =>
+        room.code === roomCode && (room.phase === 'sheriff_vote' || room.phase === 'discussion'),
+      {
+        afterIndex: nightEventIndex,
+        timeout: 45_000,
+        description: 'waiting for the sheriff vote phase or a skipped election',
+      },
+    );
+    if (electionOutcome.payload.phase === 'sheriff_vote') {
+      await page.getByRole('button', { name: '弃票' }).click();
+      await waitForSocketEvent<RoomSnapshot>(
+        transcript,
+        'room.snapshot',
+        (room) => room.code === roomCode && room.phase === 'discussion',
+        {
+          afterIndex: nightEventIndex,
+          timeout: 30_000,
+          description: 'waiting for discussion after the sheriff election',
+        },
+      );
+    }
+  }
 
   const chatInput = page.getByTestId('chat-input');
   await expect(chatInput).toBeEnabled({ timeout: 15_000 });
@@ -268,15 +296,17 @@ test('one human and five AI reach authoritative voting in a live match', async (
   await page
     .getByRole('button', { name: humanAliveAfterNight ? '完成本轮发言' : '完成遗言' })
     .click();
+  // 发言顺序由警长决定，真人可能是本轮最后一位发言者：只要本轮讨论里有 AI 的公开发言即可
   await waitForSocketEvent<GameEvent>(
     transcript,
     'game.event',
     (event) =>
       event.type === 'ai.action' &&
       event.actorId !== privateState.playerId &&
-      typeof event.message === 'string',
+      typeof event.message === 'string' &&
+      event.phase === 'discussion',
     {
-      afterIndex: votingEventIndex,
+      afterIndex: nightEventIndex,
       timeout: 15_000,
       description: 'waiting for an automatic AI public discussion message',
     },

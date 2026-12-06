@@ -9,6 +9,11 @@ describe('daySurfaceForPhase', () => {
     ['dawn', 'dawn'],
     ['resolution', 'dawn'],
     ['hunter_shot', 'hunter-shot'],
+    ['sheriff_signup', 'sheriff'],
+    ['sheriff_campaign', 'sheriff'],
+    ['sheriff_vote', 'sheriff'],
+    ['sheriff_badge', 'sheriff'],
+    ['sheriff_order', 'sheriff'],
     ['discussion', 'discussion'],
   ] as const)('maps %s to the actionable %s surface', (phase, expected) => {
     expect(daySurfaceForPhase(phase)).toBe(expected);

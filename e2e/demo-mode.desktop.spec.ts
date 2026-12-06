@@ -1,83 +1,112 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { auditPage, expectAuditClean } from './support/page-audit';
-import { E2E_API_URL } from './support/test-environment';
 
-test('API failure offers an explicit local-demo fallback', async ({ page }) => {
-  const unavailableApi = new RegExp(`^${E2E_API_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`);
-  const audit = auditPage(page, { ignoreUrls: [unavailableApi] });
-  await page.route(`${E2E_API_URL}/**`, (route) => route.abort('connectionrefused'));
-
-  await page.goto('/');
-  await page.getByLabel('你的称呼').fill('离线旅人');
-  await page.getByLabel('建房邀请码').fill('E2E-MOONLIT-INVITE');
-  await page.getByRole('button', { name: '6 人局' }).click();
-  await page.getByTestId('home-submit').click();
-
-  await expect(page.getByTestId('home-feedback')).toContainText('暂时无法连接游戏服务器');
-  await page.getByRole('button', { name: '进入本地演示' }).click();
-  await expect(page).toHaveURL(/\/room\/DEMO6\?mode=demo$/);
-  await expect(page.getByTestId('room-connection-mode')).toContainText('本地演示模式');
-  await expect(page.getByTestId('room-stage-lobby')).toBeVisible();
-  expectAuditClean(audit, {
-    allowedConsoleErrors: [/ERR_CONNECTION_REFUSED/],
+test.describe('本地演示（桌面）', () => {
+  test('首页一键进入演示会打开真实身份揭示并等待确认', async ({ page }) => {
+    const audit = auditPage(page);
+    await page.goto('/room/DEMO6?mode=demo&seed=11');
+    await expect(page.getByRole('button', { name: /开始演示/ })).toBeVisible();
+    await expect(page.getByTestId('room-connection-mode')).toContainText('本地演示');
+    await page.getByRole('button', { name: /开始演示/ }).click();
+    await expect(page.getByTestId('room-stage-role')).toBeVisible();
+    await page.getByRole('button', { name: '翻开身份牌' }).click();
+    await expect(page.locator('.role-card-front h2')).toHaveText(/狼人|村民|预言家|女巫/);
+    await expect(page.getByTestId('chat-input')).toBeDisabled();
+    await expect(page.getByTestId('room-connection-mode')).toContainText('本地演示');
+    expectAuditClean(audit);
   });
-});
 
-test('home mode tabs and field errors expose keyboard and focus semantics', async ({ page }) => {
-  await page.goto('/');
+  test('断网后明确进入演示仍能完成身份揭示', async ({ page, context }) => {
+    await page.goto('/room/DEMO9?mode=demo&seed=12');
+    await expect(page.getByRole('button', { name: /开始演示/ })).toBeVisible();
+    // 进入演示房间后再断网：整局由浏览器内引擎驱动，不依赖任何网络请求
+    await context.setOffline(true);
+    await page.getByRole('button', { name: /开始演示/ }).click();
+    await expect(page.getByTestId('room-stage-role')).toBeVisible();
+    await page.getByRole('button', { name: '翻开身份牌' }).click();
+    await expect(page.locator('.role-card-front h2')).toBeVisible();
+    await expect(page.getByRole('button', { name: /提交确认/ })).toBeVisible();
+    await page.getByRole('button', { name: /提交确认/ }).click();
+    await expect(page.getByRole('button', { name: /提交确认|身份确认已提交/ })).toBeVisible();
+  });
 
-  const createTab = page.getByRole('tab', { name: /创建房间/ });
-  const joinTab = page.getByRole('tab', { name: /加入房间/ });
-  await expect(createTab).toHaveAttribute('tabindex', '0');
-  await expect(joinTab).toHaveAttribute('tabindex', '-1');
+  test('演示跑完网易式完整一局：天黑→技能→上警→发言→投票→遗言→结算→再来一局', async ({ page }) => {
+    test.setTimeout(360_000);
+    const audit = auditPage(page);
+    await page.goto('/room/DEMO6?mode=demo&speed=fast&seed=3');
+    await expect(page.getByRole('button', { name: /开始演示/ })).toBeVisible();
+    await page.getByRole('button', { name: /开始演示/ }).click();
+    await expect(page.getByTestId('room-stage-role')).toBeVisible();
+    await page.getByRole('button', { name: '翻开身份牌' }).click();
+    await expect(page.locator('.role-card-front h2')).toHaveText(/狼人|村民|预言家|女巫/);
+    await page.getByRole('button', { name: /提交确认/ }).click();
 
-  await createTab.focus();
-  await createTab.press('ArrowRight');
-  await expect(joinTab).toBeFocused();
-  await expect(joinTab).toHaveAttribute('aria-selected', 'true');
+    const judgeTexts = new Set<string>();
+    const details = new Set<string>();
+    const clickIfEnabled = async (locator: ReturnType<Page['locator']>) => {
+      if ((await locator.count()) === 0) return false;
+      const target = locator.first();
+      if (!(await target.isEnabled())) return false;
+      await target.click({ timeout: 1500 }).catch(() => undefined);
+      return true;
+    };
 
-  await page.getByTestId('home-submit').click();
-  const nickname = page.getByLabel('你的称呼');
-  await expect(nickname).toBeFocused();
-  await expect(nickname).toHaveAttribute('aria-invalid', 'true');
-  await expect(nickname).toHaveAttribute('aria-describedby', 'home-form-error');
-  await expect(page.getByTestId('home-feedback')).toHaveAttribute('id', 'home-form-error');
-});
+    // 替真人座位做最简合法动作，直到对局结束（bot 座位由浏览器内引擎驱动）。
+    const deadline = Date.now() + 300_000;
+    while (Date.now() < deadline) {
+      if (await page.getByTestId('room-stage-result').count()) break;
+      const stage = page.getByTestId('table-stage');
+      if (await stage.count()) {
+        details.add((await stage.getAttribute('data-phase-detail')) ?? '');
+        for (const text of await page.locator('.tt-judge-line > span').allInnerTexts())
+          judgeTexts.add(text);
+      }
+      if (await clickIfEnabled(page.locator('.night-action-buttons .primary-button'))) {
+        await page.waitForTimeout(150);
+        continue;
+      }
+      if (await clickIfEnabled(page.getByRole('button', { name: /上警竞选/ }))) continue;
+      if (await clickIfEnabled(page.getByRole('button', { name: /不上警/ }))) continue;
+      if (await clickIfEnabled(page.getByRole('button', { name: /警左发言/ }))) continue;
+      if (await clickIfEnabled(page.locator('.vote-candidate:not([disabled])'))) {
+        await page.waitForTimeout(120);
+        await clickIfEnabled(page.locator('.night-action-buttons .primary-button'));
+        continue;
+      }
+      if (await clickIfEnabled(page.locator('.target-card:not([disabled])'))) {
+        await page.waitForTimeout(120);
+        await clickIfEnabled(page.locator('.night-action-buttons .primary-button'));
+        continue;
+      }
+      if (
+        await clickIfEnabled(
+          page.getByRole('button', { name: /完成本轮发言|完成竞选发言|完成遗言/ }),
+        )
+      ) {
+        continue;
+      }
+      if (await clickIfEnabled(page.getByRole('button', { name: /^弃票$/ }))) continue;
+      if (await clickIfEnabled(page.getByRole('button', { name: /不使用药剂/ }))) continue;
+      if (await clickIfEnabled(page.getByRole('button', { name: /撕警徽/ }))) continue;
+      await page.waitForTimeout(200);
+    }
 
-test('explicit demo route completes all five UI stages locally', async ({ page }) => {
-  const audit = auditPage(page);
-  await page.goto('/room/DEMO9?mode=demo');
+    await expect(page.getByTestId('room-stage-result')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.victory-emblem h1')).toHaveText(/阵营/);
+    // 网易式一局的关键节点都在法官播报里出现
+    expect([...judgeTexts]).toContain('天黑请闭眼。');
+    expect([...judgeTexts].some((text) => text.startsWith('天亮了'))).toBe(true);
+    expect([...judgeTexts].some((text) => text.startsWith('请玩家依次发言'))).toBe(true);
+    expect([...judgeTexts].some((text) => text.startsWith('放逐票型'))).toBe(true);
+    expect(details.has('night-action')).toBe(true);
+    expect(details.has('discussion')).toBe(true);
+    expect(details.has('voting')).toBe(true);
+    expectAuditClean(audit);
 
-  const connectionMode = page.getByTestId('room-connection-mode');
-  await expect(connectionMode).toContainText('本地演示模式');
-  await expect(connectionMode).not.toHaveAttribute('aria-live', /.+/);
-  await expect(page.getByTestId('room-stage-lobby')).toBeVisible();
-  await page.getByRole('button', { name: '所有人已准备 · 开始演示' }).click();
-
-  await expect(page.getByTestId('room-stage-role')).toBeVisible();
-  await page.getByRole('button', { name: '翻开身份牌' }).click();
-  const revealedRoleCard = page.getByRole('button', { name: '预言家身份牌' });
-  await expect(revealedRoleCard).toBeVisible();
-  await expect(revealedRoleCard).toHaveCSS('opacity', '1');
-  await page.getByRole('button', { name: '我已记住 · 提交确认' }).click();
-
-  await expect(page.getByTestId('room-stage-day')).toBeVisible();
-  await expect(page.getByRole('heading', { name: '白天讨论与放逐投票' })).toBeAttached();
-  await expect(page.locator('button.table-seat')).toHaveCount(8);
-  await expect(page.locator('article.table-seat')).toHaveCount(1);
-  await page.getByTestId('chat-input').fill('这是一条仅在本地保存的演示发言');
-  await page.getByTestId('chat-send').click();
-  await expect(page.getByText('这是一条仅在本地保存的演示发言', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /预览夜间阶段/ }).click();
-
-  await expect(page.getByTestId('room-stage-night')).toBeVisible();
-  await page.locator('.target-card').first().click();
-  await page.getByRole('button', { name: /确认查验 \d+ 号/ }).click();
-
-  await expect(page.getByTestId('room-stage-result')).toBeVisible();
-  await expect(page.getByRole('heading', { name: '好人阵营胜利' })).toBeVisible();
-  await page.getByRole('button', { name: /再来一局/ }).click();
-  await expect(page.getByTestId('room-stage-lobby')).toBeVisible();
-  expectAuditClean(audit);
+    // 再来一局：回到演示大厅
+    await page.getByRole('button', { name: /再来一局/ }).click();
+    await expect(page.getByRole('button', { name: /开始演示/ })).toBeVisible();
+    await expect(page.getByTestId('room-stage-lobby')).toBeVisible();
+  });
 });

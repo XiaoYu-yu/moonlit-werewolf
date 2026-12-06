@@ -117,24 +117,6 @@
   outline-offset: 3px;
 }
 
-@media (max-width: 600px) {
-  .help-dialog {
-    width: calc(100vw - 20px);
-    max-height: calc(100dvh - 20px);
-    padding: 28px 16px calc(18px + env(safe-area-inset-bottom));
-    border-radius: 16px;
-  }
-
-  .help-dialog h2 {
-    padding-right: 46px;
-    font-size: 25px;
-  }
-
-  .help-dialog .panel-kicker {
-    margin-bottom: 20px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .help-dialog {
     scroll-behavior: auto;

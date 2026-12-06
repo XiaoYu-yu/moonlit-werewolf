@@ -27,7 +27,7 @@ interface IndexedSpeech extends Omit<ObserverDiscussionSpeech, 'kind' | 'ordinal
   readonly sourceIndex: number;
 }
 
-const speakingPhases = new Set<GamePhase>(['last_words', 'discussion']);
+const speakingPhases = new Set<GamePhase>(['last_words', 'discussion', 'sheriff_campaign']);
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return value !== null && typeof value === 'object';

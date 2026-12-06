@@ -52,6 +52,5 @@ export type RuntimePerformanceTier = Exclude<MotionLevel, 'auto'>;
 export interface UiPreferences {
   readonly motionLevel: MotionLevel;
   readonly soundEnabled: boolean;
-  readonly hapticsEnabled: boolean;
   readonly masterVolume: number;
 }

@@ -40,12 +40,14 @@ imgs_ui/        已确认的 UI 原型与实现参考
 
 ### 确定性规则引擎
 
-`packages/game-core` 使用事件驱动方式推进阶段：
+`packages/game-core` 使用事件驱动方式推进阶段，流程对齐网易狼人杀的完整一局：
 
 ```text
-room.created → lobby → role_reveal → night → dawn
-→ discussion → voting → resolution → last_words
-→ hunter_shot → results → next night
+room.created → lobby → role_reveal
+→ night_guard → night_werewolves → night_seer → night_witch → dawn → last_words
+→ sheriff_signup → sheriff_campaign → sheriff_vote → sheriff_badge → sheriff_order（仅第 1 天）
+→ discussion → voting → resolution → hunter_shot → last_words
+→ ended 或下一夜
 ```
 
 规则包含：
@@ -57,7 +59,12 @@ room.created → lobby → role_reveal → night → dawn
 - 毒药与守卫保护叠加仍致死。
 - 被毒猎人不能开枪。
 - 第二轮平票不产生放逐。
+- 首日先上警竞选再公布死讯：警上发言、警下投票、警长票 1.5 倍权重、平票 PK、
+  警徽移交或撕毁、警长决定警左/警右发言顺序并最后归票。
 - 阵营侧全灭判定胜负。
+
+同一套引擎同时运行在 API（实时房间）和浏览器（本地演示）中，本地演示由
+`apps/web/lib/demo-game.ts` 直接驱动引擎，不经过网络。
 
 ### AI 网关
 
@@ -130,9 +137,9 @@ error
 
 ## 七、测试策略
 
-| 类型          | 位置                       | 覆盖                                  |
-| ------------- | -------------------------- | ------------------------------------- |
-| 单元/集成测试 | 各包 `src/*.test.ts`       | 规则、网关、数据库、API、Worker、Web  |
-| 浏览器 E2E    | `e2e/`                     | 建房入房、AI 观战、隐私、响应式、视觉 |
-| Smoke 脚本    | `scripts/*.ts`             | 真实 DeepSeek/Kimi 调用               |
-| CI            | `.github/workflows/ci.yml` | 格式、类型、测试、构建、审计、镜像    |
+| 类型          | 位置                       | 覆盖                                    |
+| ------------- | -------------------------- | --------------------------------------- |
+| 单元/集成测试 | 各包 `src/*.test.ts`       | 规则、网关、数据库、API、Worker、Web    |
+| 浏览器 E2E    | `e2e/`                     | 建房入房、AI 观战、隐私、完整一局、视觉 |
+| Smoke 脚本    | `scripts/*.ts`             | 真实 DeepSeek/Kimi 调用                 |
+| CI            | `.github/workflows/ci.yml` | 格式、类型、测试、构建、审计、镜像      |

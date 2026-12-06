@@ -20,7 +20,6 @@ const STORAGE_KEY = 'werewolf-ui-preferences';
 const defaultPreferences: UiPreferences = {
   motionLevel: 'auto',
   soundEnabled: true,
-  hapticsEnabled: true,
   masterVolume: 0.7,
 };
 

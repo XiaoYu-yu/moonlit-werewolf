@@ -1,0 +1,1066 @@
+/*
+ * Phase 12 — game-feel effects layer.
+ *
+ * Ceremonial phase transitions, skill flourishes, reveal bursts, seals and
+ * ambience in the spirit of a hosted werewolf table. Every effect is:
+ *   - decorative only (aria-hidden, pointer-events: none),
+ *   - transform/opacity-first for compositor-friendly motion,
+ *   - transient (removed from the DOM after its animation window),
+ *   - disabled under prefers-reduced-motion and the low performance tier.
+ * Resting layout, DOM contracts, accessibility names and test hooks of the
+ * accepted Phase 09/10 interface are unchanged.
+ */
+
+/* --- Shared overlay scaffolding --- */
+.fx-cinematic,
+.fx-burst {
+  position: fixed;
+  z-index: 80;
+  inset: 0;
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  pointer-events: none;
+}
+
+.fx-burst {
+  z-index: 81;
+}
+
+.fx-cinematic-sky {
+  position: absolute;
+  inset: 0;
+}
+
+.fx-cinematic-title {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  text-align: center;
+  animation: fx-title-in 700ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both;
+}
+
+.fx-cinematic-title strong {
+  font-size: clamp(30px, 6vw, 46px);
+  font-weight: 760;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+}
+
+.fx-cinematic-title small {
+  font-size: 14px;
+  letter-spacing: 0.18em;
+}
+
+/* --- Nightfall: "天黑请闭眼" --- */
+.fx-cinematic--night {
+  color: #f2ead0;
+  animation: fx-night-veil 2.6s ease both;
+}
+
+.fx-cinematic--night .fx-cinematic-sky {
+  background: radial-gradient(circle at 50% 16%, #1c2c4f 0%, #0d1729 46%, #060a14 100%);
+}
+
+.fx-cinematic--night .fx-cinematic-title small {
+  color: rgb(226 232 244 / 72%);
+}
+
+.fx-cinematic--night .fx-cinematic-title strong {
+  text-shadow: 0 2px 26px rgb(0 0 0 / 50%);
+}
+
+.fx-moon {
+  position: absolute;
+  top: 15%;
+  left: 50%;
+  width: 108px;
+  height: 108px;
+  margin-left: -54px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 34%, #fdf6d8, #e9daa2 62%, #cdb97c);
+  box-shadow: 0 0 64px 20px rgb(240 220 160 / 26%);
+  animation: fx-moon-rise 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.fx-stars i {
+  position: absolute;
+  border-radius: 50%;
+  background: #e3ebf7;
+  animation: fx-star-twinkle 1.7s ease-in-out infinite;
+}
+
+.fx-mist {
+  position: absolute;
+  right: -10%;
+  bottom: 6%;
+  left: -10%;
+  height: 34%;
+  background: linear-gradient(180deg, transparent, rgb(122 152 202 / 16%));
+  filter: blur(16px);
+  animation: fx-mist-drift 2.6s ease-in-out both;
+}
+
+/* --- Daybreak: "天亮了" --- */
+.fx-cinematic--dawn {
+  color: #6b4a1f;
+  animation: fx-dawn-veil 2.4s ease both;
+}
+
+.fx-cinematic--dawn .fx-cinematic-sky {
+  background: radial-gradient(circle at 50% 26%, #fff7e0, #f3ddab 46%, #e2c284 100%);
+}
+
+.fx-cinematic--dawn .fx-cinematic-title small {
+  color: rgb(107 74 31 / 72%);
+}
+
+.fx-sun {
+  position: absolute;
+  top: 16%;
+  left: 50%;
+  width: 96px;
+  height: 96px;
+  margin-left: -48px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 34%, #fff3c4, #ffd76e 64%, #f0b74a);
+  box-shadow: 0 0 72px 26px rgb(255 205 100 / 46%);
+  animation: fx-moon-rise 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.fx-dawn-rays {
+  position: absolute;
+  top: 16%;
+  left: 50%;
+  width: 560px;
+  height: 560px;
+  margin: -232px 0 0 -280px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgb(255 214 120 / 18%) 0deg 8deg, transparent 8deg 24deg);
+  -webkit-mask-image: radial-gradient(circle, black 26%, transparent 68%);
+  mask-image: radial-gradient(circle, black 26%, transparent 68%);
+  animation: fx-rays-spin 16s linear infinite;
+}
+
+/* --- Skill bursts --- */
+.fx-burst {
+  animation: fx-burst-veil 1.25s ease both;
+}
+
+.fx-burst--wolf {
+  background: radial-gradient(circle, rgb(140 24 24 / 12%), rgb(64 9 9 / 30%));
+}
+
+.fx-burst--seer {
+  background: radial-gradient(circle, rgb(124 96 255 / 12%), rgb(46 32 96 / 26%));
+}
+
+.fx-burst--poison {
+  background: radial-gradient(circle, rgb(168 85 247 / 12%), rgb(76 29 149 / 26%));
+}
+
+.fx-burst--heal {
+  background: radial-gradient(circle, rgb(74 222 128 / 10%), rgb(20 83 45 / 22%));
+}
+
+.fx-burst--guard {
+  background: radial-gradient(circle, rgb(96 165 250 / 12%), rgb(30 58 138 / 24%));
+}
+
+.fx-burst--hunter {
+  background: radial-gradient(circle, rgb(251 146 60 / 10%), rgb(124 45 18 / 20%));
+}
+
+.fx-burst-glyph {
+  position: relative;
+  display: grid;
+  width: 86px;
+  height: 86px;
+  place-items: center;
+  border: 1px solid rgb(255 120 100 / 38%);
+  border-radius: 50%;
+  color: #ffb4a6;
+  background: rgb(90 14 14 / 38%);
+  animation: fx-glyph-pop 900ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.08s both;
+}
+
+.fx-burst-glyph--guard {
+  border-color: rgb(147 197 253 / 42%);
+  color: #bfdbfe;
+  background: rgb(30 58 138 / 34%);
+}
+
+.fx-claw {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(64vw, 430px);
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(255 96 76 / 95%) 18%,
+    rgb(255 148 118 / 95%) 50%,
+    rgb(255 96 76 / 95%) 82%,
+    transparent
+  );
+  box-shadow: 0 0 18px rgb(255 84 62 / 55%);
+  animation: fx-claw-slash 640ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.fx-claw-1 {
+  margin-top: -32px;
+}
+
+.fx-claw-2 {
+  margin-top: -2px;
+  animation-delay: 90ms;
+}
+
+.fx-claw-3 {
+  margin-top: 28px;
+  animation-delay: 180ms;
+}
+
+.fx-rune-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 224px;
+  height: 224px;
+  margin: -112px 0 0 -112px;
+  border: 2px solid rgb(168 140 255 / 68%);
+  border-radius: 50%;
+  box-shadow:
+    0 0 30px rgb(140 110 255 / 36%),
+    inset 0 0 26px rgb(140 110 255 / 26%);
+  animation: fx-ring-expand 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.fx-rune-ring--inner {
+  width: 144px;
+  height: 144px;
+  margin: -72px 0 0 -72px;
+  border-style: dashed;
+  animation-delay: 120ms;
+}
+
+.fx-seer-eye {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 78px;
+  height: 44px;
+  margin: -22px 0 0 -39px;
+  place-items: center;
+  border: 2px solid rgb(190 172 255 / 88%);
+  border-radius: 50%;
+  animation: fx-glyph-pop 900ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.06s both;
+}
+
+.fx-seer-eye::after {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #f4efff, #8f7bff);
+  box-shadow: 0 0 16px rgb(143 123 255 / 82%);
+}
+
+.fx-poison-glow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 280px;
+  height: 280px;
+  margin: -140px 0 0 -140px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(168 85 247 / 32%), transparent 68%);
+  animation: fx-glow-pulse 1.2s ease both;
+}
+
+.fx-bubble {
+  position: absolute;
+  bottom: 32%;
+  border: 1.5px solid rgb(198 136 252 / 82%);
+  border-radius: 50%;
+  background: rgb(168 85 247 / 20%);
+  animation: fx-bubble-rise 1s ease-out both;
+}
+
+.fx-heal-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 208px;
+  height: 208px;
+  margin: -104px 0 0 -104px;
+  border: 2px solid rgb(74 222 128 / 72%);
+  border-radius: 50%;
+  box-shadow:
+    0 0 28px rgb(74 222 128 / 34%),
+    inset 0 0 24px rgb(74 222 128 / 24%);
+  animation: fx-ring-expand 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.fx-sparkle {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #86efac;
+  box-shadow: 0 0 12px rgb(74 222 128 / 82%);
+  animation: fx-sparkle-rise 1s ease-out both;
+}
+
+.fx-shield-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 216px;
+  height: 216px;
+  margin: -108px 0 0 -108px;
+  border: 2px solid rgb(96 165 250 / 76%);
+  border-radius: 50%;
+  box-shadow:
+    0 0 28px rgb(96 165 250 / 36%),
+    inset 0 0 24px rgb(96 165 250 / 26%);
+  animation: fx-ring-expand 1.1s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.fx-shot-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgb(255 244 214 / 88%),
+    rgb(255 214 140 / 26%) 40%,
+    transparent 76%
+  );
+  animation: fx-flash 520ms ease both;
+}
+
+.fx-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  background: rgb(255 198 112 / 92%);
+  animation: fx-crosshair-in 720ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.fx-crosshair--h {
+  width: 184px;
+  height: 2px;
+  margin: -1px 0 0 -92px;
+}
+
+.fx-crosshair--v {
+  width: 2px;
+  height: 184px;
+  margin: -92px 0 0 -1px;
+}
+
+.fx-shot-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 152px;
+  height: 152px;
+  margin: -76px 0 0 -76px;
+  border: 2px solid rgb(251 146 60 / 82%);
+  border-radius: 50%;
+  animation: fx-ring-expand 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* --- Role reveal burst + faction accent --- */
+.game-page:not(.observer-page) .role-card-wrap {
+  position: relative;
+}
+
+.fx-reveal-burst {
+  position: absolute;
+  inset: -46px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, var(--fx-reveal-color) 0%, transparent 62%);
+  animation: fx-reveal-ring 950ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.fx-reveal-burst--wolf {
+  --fx-reveal-color: rgb(248 113 113 / 42%);
+}
+
+.fx-reveal-burst--seer {
+  --fx-reveal-color: rgb(167 139 250 / 42%);
+}
+
+.fx-reveal-burst--witch {
+  --fx-reveal-color: rgb(192 132 252 / 42%);
+}
+
+.fx-reveal-burst--hunter {
+  --fx-reveal-color: rgb(251 146 60 / 42%);
+}
+
+.fx-reveal-burst--guard {
+  --fx-reveal-color: rgb(96 165 250 / 42%);
+}
+
+.fx-reveal-burst--villager {
+  --fx-reveal-color: rgb(250 204 21 / 40%);
+}
+
+.game-page:not(.observer-page) .role-card-front.fx-front--wolf {
+  box-shadow:
+    0 22px 48px rgb(22 45 70 / 18%),
+    inset 0 0 0 1px rgb(248 113 113 / 32%),
+    inset 0 -46px 64px -34px rgb(248 113 113 / 28%);
+}
+
+.game-page:not(.observer-page) .role-card-front.fx-front--seer {
+  box-shadow:
+    0 22px 48px rgb(22 45 70 / 18%),
+    inset 0 0 0 1px rgb(167 139 250 / 34%),
+    inset 0 -46px 64px -34px rgb(167 139 250 / 30%);
+}
+
+.game-page:not(.observer-page) .role-card-front.fx-front--witch {
+  box-shadow:
+    0 22px 48px rgb(22 45 70 / 18%),
+    inset 0 0 0 1px rgb(192 132 252 / 34%),
+    inset 0 -46px 64px -34px rgb(192 132 252 / 30%);
+}
+
+.game-page:not(.observer-page) .role-card-front.fx-front--hunter {
+  box-shadow:
+    0 22px 48px rgb(22 45 70 / 18%),
+    inset 0 0 0 1px rgb(251 146 60 / 34%),
+    inset 0 -46px 64px -34px rgb(251 146 60 / 30%);
+}
+
+.game-page:not(.observer-page) .role-card-front.fx-front--guard {
+  box-shadow:
+    0 22px 48px rgb(22 45 70 / 18%),
+    inset 0 0 0 1px rgb(96 165 250 / 34%),
+    inset 0 -46px 64px -34px rgb(96 165 250 / 30%);
+}
+
+.game-page:not(.observer-page) .role-card-front.fx-front--villager {
+  box-shadow:
+    0 22px 48px rgb(22 45 70 / 18%),
+    inset 0 0 0 1px rgb(250 204 21 / 34%),
+    inset 0 -46px 64px -34px rgb(250 204 21 / 28%);
+}
+
+/* --- Dawn elimination stamp / vote seal --- */
+.game-page:not(.observer-page) .dawn-player-card,
+.game-page:not(.observer-page) .vote-summary {
+  position: relative;
+}
+
+.fx-death-stamp,
+.fx-vote-seal {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 8px;
+  border: 2px solid rgb(220 38 38 / 72%);
+  border-radius: 6px;
+  color: rgb(220 38 38 / 88%);
+  background: rgb(255 255 255 / 62%);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  pointer-events: none;
+  animation: fx-stamp-in 480ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both;
+}
+
+.fx-death-stamp {
+  transform: rotate(12deg);
+}
+
+.fx-vote-seal {
+  border-color: rgb(194 65 12 / 72%);
+  color: rgb(194 65 12 / 90%);
+  transform: rotate(-10deg);
+  /* Instant feedback: live votes can resolve within ~200ms, so no delay. */
+  animation: fx-stamp-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* --- Speaking equalizer on the discussion hub --- */
+.game-page:not(.observer-page) .table-center {
+  position: relative;
+}
+
+.fx-equalizer {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  display: inline-flex;
+  height: 14px;
+  align-items: flex-end;
+  gap: 2.5px;
+  transform: translateY(-50%);
+}
+
+.fx-equalizer i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ui-blue);
+  transform-origin: bottom;
+  animation: fx-eq-bounce 1s ease-in-out infinite;
+}
+
+.fx-equalizer i:nth-child(2) {
+  animation-delay: 0.24s;
+}
+
+.fx-equalizer i:nth-child(3) {
+  animation-delay: 0.48s;
+}
+
+/* --- Victory rays --- */
+.game-page:not(.observer-page) .victory-emblem {
+  position: relative;
+  overflow: hidden;
+}
+
+.game-page:not(.observer-page) .victory-emblem > :not(.fx-victory-rays) {
+  position: relative;
+  z-index: 1;
+}
+
+.fx-victory-rays {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 480px;
+  height: 480px;
+  margin: -240px 0 0 -240px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgb(255 255 255 / 8%) 0deg 7deg, transparent 7deg 22deg);
+  -webkit-mask-image: radial-gradient(circle, black 22%, transparent 66%);
+  mask-image: radial-gradient(circle, black 22%, transparent 66%);
+  pointer-events: none;
+  animation: fx-rays-spin 46s linear infinite;
+}
+
+/* --- Countdown urgency (last 10 seconds) --- */
+.game-page:not(.observer-page) .phase-status strong.fx-timer-urgent {
+  color: var(--ui-red);
+  animation: fx-timer-pulse 1s ease-in-out infinite;
+}
+
+/* --- Connection gate emblem breathing --- */
+.game-page .connection-gate .connection-emblem {
+  animation: fx-emblem-breathe 2.8s ease-in-out infinite;
+}
+
+/* --- Keyframes (transform/opacity only) --- */
+@keyframes fx-night-veil {
+  0% {
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fx-dawn-veil {
+  0% {
+    opacity: 0;
+  }
+  16% {
+    opacity: 1;
+  }
+  76% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fx-title-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fx-moon-rise {
+  from {
+    opacity: 0;
+    transform: translateY(46px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fx-star-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes fx-mist-drift {
+  from {
+    opacity: 0;
+    transform: translateX(-2.5%);
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.7;
+    transform: translateX(2.5%);
+  }
+}
+
+@keyframes fx-rays-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fx-burst-veil {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fx-claw-slash {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(-32deg) scaleX(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-50%, -50%) rotate(-32deg) scaleX(1);
+  }
+  72% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) rotate(-32deg) scaleX(1);
+  }
+}
+
+@keyframes fx-glyph-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes fx-ring-expand {
+  0% {
+    opacity: 0;
+    transform: scale(0.32);
+  }
+  38% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes fx-glow-pulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes fx-bubble-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-150px) scale(1.05);
+  }
+}
+
+@keyframes fx-sparkle-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.7);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-72px) scale(1.1);
+  }
+}
+
+@keyframes fx-flash {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes fx-crosshair-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes fx-reveal-ring {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.28);
+  }
+}
+
+@keyframes fx-stamp-in {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--fx-stamp-tilt, 12deg)) scale(1.9);
+  }
+  60% {
+    opacity: 1;
+    transform: rotate(var(--fx-stamp-tilt, 12deg)) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(var(--fx-stamp-tilt, 12deg)) scale(1);
+  }
+}
+
+.fx-death-stamp {
+  --fx-stamp-tilt: 12deg;
+}
+
+.fx-vote-seal {
+  --fx-stamp-tilt: -10deg;
+}
+
+@keyframes fx-eq-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes fx-timer-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.07);
+  }
+}
+
+@keyframes fx-emblem-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.05);
+  }
+}
+
+/* --- Performance tiers --- */
+[data-performance-tier='medium'] .fx-mist {
+  display: none;
+}
+
+[data-performance-tier='medium'] .fx-stars i:nth-child(n + 9) {
+  display: none;
+}
+
+[data-performance-tier='low'] .fx-cinematic,
+[data-performance-tier='low'] .fx-burst,
+[data-performance-tier='low'] .fx-reveal-burst,
+[data-performance-tier='low'] .fx-victory-rays,
+[data-performance-tier='low'] .fx-equalizer {
+  display: none !important;
+}
+
+/* --- Reduced motion: decorative motion is fully removed --- */
+@media (prefers-reduced-motion: reduce) {
+  .fx-cinematic,
+  .fx-burst,
+  .fx-reveal-burst,
+  .fx-victory-rays,
+  .fx-equalizer,
+  .fx-death-stamp,
+  .fx-vote-seal {
+    display: none !important;
+  }
+
+  .game-page:not(.observer-page) .phase-status strong.fx-timer-urgent,
+  .game-page .connection-gate .connection-emblem {
+    animation: none !important;
+  }
+}
+
+/* --- Phase 14: opening title + card dealing --- */
+.fx-intro,
+.fx-deal {
+  position: fixed;
+  z-index: 82;
+  inset: 0;
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  pointer-events: none;
+}
+.fx-intro {
+  color: #f2ead0;
+  animation: fx-intro-veil 2.9s ease both;
+}
+.fx-intro-sky {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 50% 110%, #1b2350 0%, #0a0e24 55%, #05060f 100%);
+}
+.fx-intro-moon {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  width: 120px;
+  height: 120px;
+  margin-left: -60px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff8e1, #e8d9a8 60%, #c9b878);
+  box-shadow: 0 0 60px 18px rgba(240, 225, 170, 0.35);
+  animation: fx-intro-moon-rise 2.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.fx-intro-title {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  animation: fx-title-in 800ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.5s both;
+}
+.fx-intro-title strong {
+  font-size: clamp(34px, 6vw, 54px);
+  font-weight: 780;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+}
+.fx-intro-title small {
+  font-size: 14px;
+  letter-spacing: 0.2em;
+  color: #cbb98a;
+}
+.fx-intro-ring {
+  position: absolute;
+  width: 340px;
+  height: 340px;
+  border: 1px solid rgba(240, 225, 170, 0.35);
+  border-radius: 50%;
+  animation: fx-intro-ring 2.4s ease-out 0.3s both;
+}
+@keyframes fx-intro-veil {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes fx-intro-moon-rise {
+  0% {
+    transform: translateY(60px) scale(0.7);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes fx-intro-ring {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+.fx-deal {
+  animation: fx-deal-veil 2.3s ease both;
+}
+.fx-deal-table {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(80% 70% at 50% 60%, rgba(20, 26, 58, 0.82), rgba(5, 6, 15, 0.9));
+}
+.fx-deal-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 54px;
+  height: 78px;
+  margin: -39px 0 0 -27px;
+  border-radius: 8px;
+  background: linear-gradient(160deg, #2b3568, #141a3a 70%);
+  border: 1px solid rgba(240, 225, 170, 0.5);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  animation: fx-deal-fly 1.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.fx-deal-card::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgba(240, 225, 170, 0.35);
+  border-radius: 5px;
+}
+.fx-deal-title {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: #f2ead0;
+  animation: fx-title-in 600ms ease 0.2s both;
+}
+.fx-deal-title strong {
+  font-size: 26px;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+}
+.fx-deal-title small {
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  color: #cbb98a;
+}
+@keyframes fx-deal-veil {
+  0% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes fx-deal-fly {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(0.6);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(calc((var(--deal-index) - 4) * 64px), -120px)
+      rotate(calc((var(--deal-index) - 4) * 7deg)) scale(1);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-intro,
+  .fx-deal {
+    display: none;
+  }
+}

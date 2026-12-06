@@ -42,17 +42,6 @@ export default defineConfig({
         viewport: { width: 1440, height: 1000 },
       },
     },
-    {
-      name: 'chromium-mobile',
-      testMatch: /.*\.mobile\.spec\.ts/,
-      use: {
-        browserName: 'chromium',
-        viewport: { width: 390, height: 844 },
-        deviceScaleFactor: 1,
-        hasTouch: true,
-        isMobile: true,
-      },
-    },
   ],
   webServer: [
     {

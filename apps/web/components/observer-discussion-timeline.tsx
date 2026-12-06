@@ -21,7 +21,9 @@ const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
 });
 
 function speakingPhaseLabel(phase: string): string {
-  return phase === 'last_words' ? '遗言' : '公开发言';
+  if (phase === 'last_words') return '遗言';
+  if (phase === 'sheriff_campaign') return '警长竞选发言';
+  return '公开发言';
 }
 
 export const ObserverDiscussionTimeline = memo(function ObserverDiscussionTimeline({

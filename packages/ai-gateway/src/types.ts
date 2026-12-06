@@ -73,7 +73,8 @@ export interface TranscriptionAdapter {
   transcribe(input: AudioInput, signal?: AbortSignal): Promise<TranscriptionResult>;
 }
 
-export type AiActionType = 'speak' | 'vote' | 'night';
+export type AiActionType =
+  'speak' | 'vote' | 'night' | 'sheriff_run' | 'sheriff_vote' | 'sheriff_badge' | 'wolf_chat';
 
 export const MAX_AI_MEMORY_SUMMARY_CHARS = 1_000;
 export const MAX_AI_DECISION_SUMMARY_CHARS = 600;
@@ -85,6 +86,8 @@ export interface AiAction {
   readonly targetSeatId?: string;
   readonly abstain?: boolean;
   readonly useHeal?: boolean;
+  /** 警长报名：是否上警竞选。 */
+  readonly run?: boolean;
   readonly memorySummary?: string;
   /**
    * One or two user-visible sentences explaining the final choice. This is
