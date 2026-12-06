@@ -29,7 +29,7 @@
     "@types/node": "^24.0.0",
     "eslint": "^9.0.0",
     "prettier": "^3.0.0",
-    "sharp": "^0.35.3",
+    "sharp": "^0.35.6",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",
     "vitest": "^4.0.0"

@@ -17,10 +17,10 @@
     "@werewolf/contracts": "workspace:*",
     "@werewolf/game-core": "workspace:*",
     "motion": "^12.34.5",
-    "next": "^16.2.11",
+    "next": "^16.5.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "socket.io-client": "^4.8.1"
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.1",
